@@ -3,19 +3,40 @@
 The registry has no hardcoded logic for individual entities. Frontend and other
 services request definitions through these endpoints and dynamically render /
 execute based on the returned metadata.
+
+As of the Generic Platform Object milestone, every response is normalized
+through `normalize_platform_object` so legacy documents always come out in
+the canonical PO shape (metadata / ownership / permissions sections present).
 """
 from fastapi import APIRouter, HTTPException, Query
 from datetime import datetime, timezone
 from typing import Optional
 
 from database import get_db
-from services.definitions_service import make_definition, DEFINITION_TYPES
+from services.definitions_service import (
+    make_definition,
+    DEFINITION_TYPES,
+    normalize_definition,
+)
+from services.platform_object import normalize_many
 
 router = APIRouter(prefix="/definitions", tags=["definitions"])
 
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
+
+
+# Fields accepted on POST/PUT. Includes both the legacy fields AND the new
+# Platform Object sections so external clients can manage them.
+_WRITABLE_FIELDS = {
+    # core / display
+    "type", "key", "name", "description", "category", "icon", "color",
+    "version", "schema", "ui_schema", "execution", "validation", "tags",
+    "author", "visibility", "enabled", "extras",
+    # PO additions
+    "ownership", "permissions", "metadata",
+}
 
 
 @router.get("")
@@ -34,7 +55,8 @@ async def list_definitions(
         q["category"] = category
     if enabled is not None:
         q["enabled"] = enabled
-    return await db.definitions.find(q, {"_id": 0}).sort("name", 1).to_list(1000)
+    docs = await db.definitions.find(q, {"_id": 0}).sort("name", 1).to_list(1000)
+    return normalize_many(docs)
 
 
 @router.get("/{def_id}")
@@ -48,7 +70,7 @@ async def get_definition(def_id: str):
         doc = await db.definitions.find_one({"id": def_id}, {"_id": 0})
     if not doc:
         raise HTTPException(404, "Definition not found")
-    return doc
+    return normalize_definition(doc)
 
 
 @router.post("")
@@ -61,12 +83,11 @@ async def create_definition(payload: dict):
     existing = await db.definitions.find_one({"type": payload["type"], "key": payload["key"]})
     if existing:
         raise HTTPException(409, f"Definition ({payload['type']}, {payload['key']}) already exists")
-    doc = make_definition(**{k: v for k, v in payload.items() if k in {
-        "type","key","name","description","category","icon","color","version","schema",
-        "ui_schema","execution","validation","tags","author","visibility","enabled","extras"
-    }})
+    doc = make_definition(**{k: v for k, v in payload.items() if k in _WRITABLE_FIELDS})
     await db.definitions.insert_one(doc)
-    return doc
+    # Remove MongoDB's _id before returning (ObjectId is not JSON serializable)
+    doc.pop("_id", None)
+    return normalize_definition(doc)
 
 
 @router.put("/{def_id}")
@@ -78,9 +99,18 @@ async def update_definition(def_id: str, payload: dict):
     if doc.get("author") == "system" and payload.get("key") and payload["key"] != doc["key"]:
         raise HTTPException(400, "Cannot change key of a system definition")
     updates = {k: v for k, v in payload.items() if k != "id" and k != "_id"}
-    updates["updated_at"] = _now()
+    ts = _now()
+    updates["updated_at"] = ts
+    # Keep PO metadata.updated_at in sync without overwriting other metadata fields.
+    if isinstance(updates.get("metadata"), dict):
+        updates["metadata"] = {**(doc.get("metadata") or {}), **updates["metadata"], "updated_at": ts}
+    else:
+        new_meta = dict(doc.get("metadata") or {})
+        new_meta["updated_at"] = ts
+        updates["metadata"] = new_meta
     await db.definitions.update_one({"id": def_id}, {"$set": updates})
-    return await db.definitions.find_one({"id": def_id}, {"_id": 0})
+    out = await db.definitions.find_one({"id": def_id}, {"_id": 0})
+    return normalize_definition(out)
 
 
 @router.delete("/{def_id}")

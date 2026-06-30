@@ -57,6 +57,11 @@ async def startup():
     # Seed Universal Definition System (built-in agents migrated from hardcoded catalog)
     from services.definitions_seed import seed_definitions
     await seed_definitions(db)
+    # Backfill Platform Object sections (metadata/ownership/permissions/PO marker)
+    # onto any pre-existing definitions. Idempotent.
+    from services.platform_object import backfill_platform_object_fields
+    summary = await backfill_platform_object_fields(db)
+    logger.info(f"PlatformObject backfill: {summary}")
     # Seed example workflows on first start
     from services.seed import seed_examples
     await seed_examples(db)
