@@ -315,7 +315,8 @@ function EditorInner() {
             onDrop={onDrop}
             onDragOver={onDragOver}
             nodeTypes={nodeTypes}
-            fitView
+            fitView={!workflow?.viewport}
+            defaultViewport={workflow?.viewport}
             snapToGrid
             snapGrid={[16, 16]}
             defaultEdgeOptions={{ type: "smoothstep" }}
