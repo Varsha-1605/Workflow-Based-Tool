@@ -140,22 +140,49 @@ async def run_end(config: dict, input_data: Any) -> dict:
     return {"status": "completed"}
 
 
+# Index handlers by both their function name AND node_type for definition-driven dispatch
 REGISTRY = {
-    "trigger": run_trigger,
-    "email_agent": run_email_agent,
-    "crm_agent": run_crm_agent,
-    "knowledge_agent": run_knowledge_agent,
-    "slack_agent": run_slack_agent,
-    "ai_agent": run_ai_agent,
-    "condition": run_condition,
-    "loop": run_loop,
-    "merge": run_merge,
-    "human_approval": run_human_approval,
-    "end": run_end,
+    "trigger": run_trigger, "run_trigger": run_trigger,
+    "email_agent": run_email_agent, "run_email_agent": run_email_agent,
+    "crm_agent": run_crm_agent, "run_crm_agent": run_crm_agent,
+    "knowledge_agent": run_knowledge_agent, "run_knowledge_agent": run_knowledge_agent,
+    "slack_agent": run_slack_agent, "run_slack_agent": run_slack_agent,
+    "ai_agent": run_ai_agent, "run_ai_agent": run_ai_agent,
+    "condition": run_condition, "run_condition": run_condition,
+    "loop": run_loop, "run_loop": run_loop,
+    "merge": run_merge, "run_merge": run_merge,
+    "human_approval": run_human_approval, "run_human_approval": run_human_approval,
+    "end": run_end, "run_end": run_end,
 }
 
 
 async def run_agent(node_type: str, config: dict, input_data: Any) -> dict:
+    """Resolve execution via the Definition Registry (metadata-driven dispatch).
+
+    Falls back to the in-memory REGISTRY for system handlers. Future execution
+    kinds (rest_call, mcp_tool, llm_template) can be added without changing the
+    workflow executor.
+    """
+    # Try definition-driven resolution first
+    try:
+        from database import get_db
+        db = get_db()
+        defn = await db.definitions.find_one(
+            {"type": "agent", "key": node_type}, {"_id": 0}
+        )
+    except Exception:
+        defn = None
+
+    if defn and defn.get("enabled", True):
+        ex = defn.get("execution") or {}
+        kind = ex.get("kind", "python_builtin")
+        if kind == "python_builtin":
+            handler_name = ex.get("handler")
+            fn = REGISTRY.get(handler_name) or REGISTRY.get(node_type)
+            if fn:
+                return await fn(config or {}, input_data)
+        # Future kinds: rest_call, mcp_tool, llm_template (PR 2)
+
     fn = REGISTRY.get(node_type)
     if not fn:
         raise ValueError(f"Unknown node type: {node_type}")

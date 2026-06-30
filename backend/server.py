@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 from datetime import datetime, timezone
 
-from routers import workflows, executions, agents, shared
+from routers import workflows, executions, agents, shared, definitions
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -37,6 +37,7 @@ api_router.include_router(workflows.router)
 api_router.include_router(executions.router)
 api_router.include_router(agents.router)
 api_router.include_router(shared.router)
+api_router.include_router(definitions.router)
 app.include_router(api_router)
 
 app.add_middleware(
@@ -53,6 +54,9 @@ logger = logging.getLogger(__name__)
 
 @app.on_event("startup")
 async def startup():
+    # Seed Universal Definition System (built-in agents migrated from hardcoded catalog)
+    from services.definitions_seed import seed_definitions
+    await seed_definitions(db)
     # Seed example workflows on first start
     from services.seed import seed_examples
     await seed_examples(db)
