@@ -1,40 +1,64 @@
-"""Built-in executors. Each is a plugin; the runtime only sees the interface."""
+"""Built-in executors. Each is a plugin; the runtime only sees the interface.
+
+After the Agent Canvas 18 refactor, every executor receives an
+ExecutionContext and reads its working set via:
+    ctx.current_definition
+    ctx.current_config
+    ctx.current_input
+    ctx.legacy_context_dict()   # for legacy python handlers below the line
+
+Executors never inspect workflow structure or storage.
+"""
 from typing import Any
 from services.execution.base import ExecutorBase, register_executor
+from services.execution.context import ExecutionContext
 from services.agents_runtime import REGISTRY as PY_HANDLERS
 
 
 @register_executor("python_builtin")
 class PythonBuiltinExecutor(ExecutorBase):
     """Resolves execution.handler -> a Python coroutine in the legacy registry."""
-    async def execute(self, definition, config, input_data, context):
+
+    async def execute(self, ctx: ExecutionContext) -> Any:
+        definition = ctx.current_definition or {}
+        config = ctx.current_config or {}
+        input_data = ctx.current_input
         ex = definition.get("execution", {}) or {}
         handler_name = ex.get("handler") or definition.get("key")
         fn = PY_HANDLERS.get(handler_name) or PY_HANDLERS.get(definition.get("key"))
         if not fn:
-            raise ValueError(f"No python handler '{handler_name}' for {definition.get('key')}")
-        return await fn(config or {}, input_data)
+            raise ValueError(
+                f"No python handler '{handler_name}' for {definition.get('key')}"
+            )
+        return await fn(config, input_data)
 
 
-# Stub executors so the runtime can talk to them today; PR 2 wires real backends.
 @register_executor("rest_call")
 class RestExecutor(ExecutorBase):
-    async def execute(self, definition, config, input_data, context):
-        return {"executor": "rest_call", "stub": True, "note": "implement in PR 2",
-                "config_seen": list((config or {}).keys())}
+    async def execute(self, ctx: ExecutionContext) -> Any:
+        cfg = ctx.current_config or {}
+        return {
+            "executor": "rest_call",
+            "stub": True,
+            "note": "implement in PR 2",
+            "config_seen": list(cfg.keys()),
+        }
 
 
 @register_executor("mcp_tool")
 class McpExecutor(ExecutorBase):
-    async def execute(self, definition, config, input_data, context):
+    async def execute(self, ctx: ExecutionContext) -> Any:
         return {"executor": "mcp_tool", "stub": True}
 
 
 @register_executor("llm_template")
 class LlmTemplateExecutor(ExecutorBase):
-    async def execute(self, definition, config, input_data, context):
-        # Delegate to the existing ai_agent handler so users can already build
-        # LLM-template-style agents through the Definition Registry today.
+    async def execute(self, ctx: ExecutionContext) -> Any:
+        definition = ctx.current_definition or {}
+        config = ctx.current_config or {}
+        input_data = ctx.current_input
         fn = PY_HANDLERS.get("run_ai_agent")
-        merged = {**(definition.get("execution", {}).get("template") or {}), **(config or {})}
+        if not fn:
+            raise ValueError("AI agent handler not available for llm_template executor")
+        merged = {**(definition.get("execution", {}).get("template") or {}), **config}
         return await fn(merged, input_data)
