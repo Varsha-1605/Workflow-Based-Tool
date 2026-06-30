@@ -3,9 +3,9 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useThemeStore } from "@/store/themeStore";
-import { Save, Play, Moon, Sun, ArrowLeft, Undo2, Redo2, Workflow as WorkflowIcon, Terminal, Download, Upload, History } from "lucide-react";
+import { Save, Play, Moon, Sun, ArrowLeft, Undo2, Redo2, Workflow as WorkflowIcon, Terminal, Download, Upload, History, Share2 } from "lucide-react";
 
-export default function TopNav({ workflowName, onNameChange, onSave, onRun, onUndo, onRedo, onToggleLogs, onExport, onImport, onOpenHistory, running }) {
+export default function TopNav({ workflowName, onNameChange, onSave, onRun, onUndo, onRedo, onToggleLogs, onExport, onImport, onOpenHistory, onShare, running }) {
   const theme = useThemeStore((s) => s.theme);
   const toggle = useThemeStore((s) => s.toggle);
 
@@ -98,6 +98,16 @@ export default function TopNav({ workflowName, onNameChange, onSave, onRun, onUn
           title="Import JSON"
         >
           <Upload size={15} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onShare}
+          data-testid="btn-share"
+          className="h-9 w-9"
+          title="Share read-only link"
+        >
+          <Share2 size={15} />
         </Button>
         <Button
           variant="ghost"

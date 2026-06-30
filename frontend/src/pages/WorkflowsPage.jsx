@@ -16,13 +16,14 @@ import {
   ChevronRight,
   Search,
 } from "lucide-react";
+import CreateWorkflowDialog from "@/components/CreateWorkflowDialog";
 
 export default function WorkflowsPage() {
   const navigate = useNavigate();
   const [workflows, setWorkflows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [newName, setNewName] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
   const theme = useThemeStore((s) => s.theme);
   const toggle = useThemeStore((s) => s.toggle);
 
@@ -40,22 +41,11 @@ export default function WorkflowsPage() {
 
   useEffect(() => { refresh(); }, []);
 
-  const handleCreate = async () => {
-    const name = (newName || "Untitled Workflow").trim();
+  const handleCreate = async (payload) => {
     try {
-      const wf = await api.createWorkflow({
-        name,
-        description: "",
-        nodes: [
-          { id: "n1", type: "agentic", position: { x: 120, y: 200 },
-            data: { label: "Trigger", nodeType: "trigger",
-              config: { trigger_type: "manual", payload: '{"hello":"world"}' } } },
-          { id: "n2", type: "agentic", position: { x: 480, y: 200 },
-            data: { label: "End", nodeType: "end", config: {} } },
-        ],
-        edges: [{ id: "e1", source: "n1", target: "n2", type: "smoothstep" }],
-      });
+      const wf = await api.createWorkflow(payload);
       toast.success("Workflow created");
+      setCreateOpen(false);
       navigate(`/workflows/${wf.id}`);
     } catch (e) {
       toast.error("Create failed");
@@ -128,16 +118,9 @@ export default function WorkflowsPage() {
             />
           </div>
           <div className="flex-1" />
-          <Input
-            data-testid="new-workflow-name"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="New workflow name"
-            className="h-9 w-56"
-          />
           <Button
             data-testid="create-workflow-btn"
-            onClick={handleCreate}
+            onClick={() => setCreateOpen(true)}
             className="h-9"
           >
             <Plus size={14} className="mr-1.5" />
@@ -154,7 +137,7 @@ export default function WorkflowsPage() {
             <div className="text-sm text-muted-foreground mb-4">
               Create your first workflow to get started.
             </div>
-            <Button onClick={handleCreate}>
+            <Button onClick={() => setCreateOpen(true)}>
               <Plus size={14} className="mr-1.5" /> Create workflow
             </Button>
           </div>
@@ -209,6 +192,11 @@ export default function WorkflowsPage() {
           </div>
         )}
       </main>
+      <CreateWorkflowDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onCreate={handleCreate}
+      />
     </div>
   );
 }

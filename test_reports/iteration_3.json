@@ -1,0 +1,32 @@
+{
+  "summary": "Tested iteration 3 features: human approval pause/approve/reject, parallel fan-out, share link CRUD, viewport persistence (backend + frontend restore), CreateWorkflowDialog with 3 templates, SharedView read-only page, approval-banner during execution. 8/9 features pass. One frontend bug found: persisted viewport NOT restored on editor load because ReactFlow `fitView` prop overrides the `setViewport(wf.viewport)` call.",
+  "tested_scope": ["backend", "frontend", "integration"],
+  "passed": [
+    "POST /execute → status=paused with pending_node_id+label populated when reaching human_approval",
+    "POST /executions/{id}/approve resumes execution to status=success, node_outputs[appr].approved=true (duration 1464ms)",
+    "POST /executions/{id}/reject completes with approved=false, status=success",
+    "Fan-out parallelism: CRM and KB sibling nodes started 0.66ms apart (true asyncio.gather)",
+    "POST /workflows/{id}/share returns {share_token}; DELETE revokes (404 afterwards)",
+    "GET /api/shared/{token} returns only public-safe fields (id,name,description,nodes,edges,viewport,updated_at)",
+    "PUT /workflows/{id} {viewport:{x:120,y:-50,zoom:1.3}} persists, GET returns same (verified twice including {x:250,y:-80,zoom:1.6})",
+    "Frontend: 'New Workflow' button opens create-workflow-dialog with all 3 templates (template-blank, template-ai-chain, template-approval)",
+    "Frontend: Selecting template-approval + name 'E2E_ApprovalWF' + dialog-create-btn navigates to editor with 5-node Approval Gate template (Trigger → Draft Refund → Manager OK? → Notify Slack → End)",
+    "Frontend: btn-share opens share-banner with share-link-input populated correctly",
+    "Frontend: /shared/{token} renders SharedView with workflow name in header, 'READ-ONLY · SHARED VIA AGENTIC FLOW' badge, 5 nodes rendered, no node-palette, no btn-share, no inspector sidebar",
+    "Frontend: Executing workflow with human_approval shows approval-banner with 'Awaiting approval: Manager OK?', btn-approve + btn-reject visible; clicking btn-approve dismisses banner and resumes execution"
+  ],
+  "failed": [
+    {
+      "area": "Frontend EditorPage viewport restore",
+      "issue": "Persisted viewport from backend is NOT restored on load. After PUT viewport={x:250,y:-80,zoom:1.6} and reloading the editor, the React Flow viewport DOM transform shows translate(-37.5px, 207px) scale(0.5) instead of the persisted values. Backend GET still returns the correct {x:250,y:-80,zoom:1.6}.",
+      "evidence": "In /app/frontend/src/pages/EditorPage.jsx line 318 the ReactFlow component has the `fitView` prop set, which overrides the setViewport(wf.viewport) call at line 74 (setTimeout 50ms is too late — fitView re-runs as nodes mount).",
+      "priority": "MEDIUM"
+    }
+  ],
+  "action_items": [
+    "Remove the `fitView` prop from ReactFlow in EditorPage.jsx (line 318) OR conditionally set it only when workflow.viewport is missing/default. Recommended: pass `defaultViewport={workflow?.viewport || {x:0,y:0,zoom:1}}` and drop `fitView`, OR set `fitView={!workflow?.viewport}`."
+  ],
+  "success_rate": {"backend": "100%", "frontend": "~92% (1 of ~12 checks failing)"},
+  "retest_needed": true,
+  "full_testing_deferred": true
+}

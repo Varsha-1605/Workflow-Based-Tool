@@ -24,13 +24,15 @@ function EditorInner() {
   const { id } = useParams();
   const navigate = useNavigate();
   const reactFlowWrapper = useRef(null);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, getViewport, setViewport } = useReactFlow();
 
   const [workflow, setWorkflow] = useState(null);
   const [workflowName, setWorkflowName] = useState("");
   const [logsOpen, setLogsOpen] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
   const fileInputRef = useRef(null);
+  const [pendingApproval, setPendingApproval] = useState(null); // { nodeId, label }
+  const [shareLink, setShareLink] = useState(null);
 
   const nodes = useFlowStore((s) => s.nodes);
   const edges = useFlowStore((s) => s.edges);
@@ -68,6 +70,9 @@ function EditorInner() {
         setWorkflowName(wf.name);
         setAgentsCatalog(catalog);
         setGraph({ nodes: wf.nodes, edges: wf.edges });
+        if (wf.viewport) {
+          setTimeout(() => setViewport(wf.viewport), 50);
+        }
         resetExecution();
       })
       .catch((e) => {
@@ -96,15 +101,39 @@ function EditorInner() {
 
   const handleSave = async () => {
     try {
-      await api.updateWorkflow(id, {
-        name: workflowName,
-        nodes,
-        edges,
-      });
+      const viewport = getViewport();
+      await api.updateWorkflow(id, { name: workflowName, nodes, edges, viewport });
       toast.success("Workflow saved");
     } catch (e) {
       toast.error("Save failed: " + (e?.response?.data?.detail || e.message));
     }
+  };
+
+  const handleShare = async () => {
+    try {
+      const { share_token } = await api.share(id);
+      const url = `${window.location.origin}/shared/${share_token}`;
+      setShareLink(url);
+      await navigator.clipboard.writeText(url).catch(() => {});
+      toast.success("Share link copied to clipboard");
+    } catch (e) {
+      toast.error("Failed to create share link");
+    }
+  };
+
+  const handleApprove = async () => {
+    try {
+      await api.approveExecution(executionId);
+      setPendingApproval(null);
+      toast.success("Approved — resuming");
+    } catch (e) { toast.error("Approve failed"); }
+  };
+  const handleReject = async () => {
+    try {
+      await api.rejectExecution(executionId);
+      setPendingApproval(null);
+      toast.info("Rejected — resuming");
+    } catch (e) { toast.error("Reject failed"); }
   };
 
   const handleRun = async () => {
@@ -138,6 +167,11 @@ function EditorInner() {
         const data = JSON.parse(msg.data);
         setLogs(data.logs || []);
         setNodeStatus(data.node_status || {});
+        if (data.status === "paused" && data.pending_node_id) {
+          setPendingApproval({ nodeId: data.pending_node_id, label: data.pending_node_label });
+        } else if (data.status !== "paused") {
+          setPendingApproval(null);
+        }
         if (data.status === "success" || data.status === "failed") {
           setExecutionStatus(data.status);
           if (data.status === "success") toast.success("Workflow completed");
@@ -215,6 +249,7 @@ function EditorInner() {
         onExport={handleExport}
         onImport={handleImport}
         onOpenHistory={() => setHistoryOpen(true)}
+        onShare={handleShare}
         running={executionStatus === "running"}
       />
       <input
@@ -228,6 +263,47 @@ function EditorInner() {
       <div className="flex h-full overflow-hidden relative">
         <NodePalette />
         <div ref={reactFlowWrapper} className="flex-1 relative">
+          {pendingApproval && (
+            <div
+              data-testid="approval-banner"
+              className="absolute top-4 left-1/2 -translate-x-1/2 z-30 bg-yellow-500/15 border border-yellow-500/50 backdrop-blur-md rounded-lg px-4 py-3 flex items-center gap-3 shadow-lg"
+            >
+              <div className="text-sm">
+                <span className="font-medium">Awaiting approval:</span>{" "}
+                <span className="text-muted-foreground">{pendingApproval.label}</span>
+              </div>
+              <button
+                onClick={handleApprove}
+                data-testid="btn-approve"
+                className="h-8 px-3 rounded-md text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white"
+              >Approve</button>
+              <button
+                onClick={handleReject}
+                data-testid="btn-reject"
+                className="h-8 px-3 rounded-md text-xs font-medium bg-red-600 hover:bg-red-500 text-white"
+              >Reject</button>
+            </div>
+          )}
+          {shareLink && (
+            <div
+              data-testid="share-banner"
+              className="absolute top-4 right-4 z-30 bg-card border border-border rounded-lg px-4 py-3 shadow-lg max-w-md"
+            >
+              <div className="text-xs font-medium mb-1">Public share link (read-only)</div>
+              <div className="flex items-center gap-2">
+                <input
+                  data-testid="share-link-input"
+                  readOnly
+                  value={shareLink}
+                  className="flex-1 bg-secondary border border-border rounded-md px-2 py-1 text-xs font-mono"
+                />
+                <button
+                  onClick={() => setShareLink(null)}
+                  className="text-xs text-muted-foreground hover:text-foreground"
+                >Close</button>
+              </div>
+            </div>
+          )}
           <ReactFlow
             nodes={nodes}
             edges={styledEdges}

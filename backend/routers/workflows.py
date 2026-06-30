@@ -1,6 +1,7 @@
-"""Workflow CRUD + duplicate + validate routes."""
+"""Workflow CRUD + duplicate + validate + share routes."""
 from fastapi import APIRouter, HTTPException
 from datetime import datetime, timezone
+import secrets
 import uuid
 
 from schemas import Workflow, WorkflowCreate, WorkflowUpdate, ValidationResult
@@ -89,3 +90,27 @@ async def validate(workflow_id: str):
     if not doc:
         raise HTTPException(404, "Workflow not found")
     return validate_workflow(doc["nodes"], doc["edges"])
+
+
+@router.post("/{workflow_id}/share")
+async def create_share_link(workflow_id: str):
+    db = get_db()
+    doc = await db.workflows.find_one({"id": workflow_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Workflow not found")
+    token = doc.get("share_token") or secrets.token_urlsafe(12)
+    await db.workflows.update_one(
+        {"id": workflow_id},
+        {"$set": {"share_token": token, "updated_at": _now()}},
+    )
+    return {"share_token": token}
+
+
+@router.delete("/{workflow_id}/share")
+async def revoke_share_link(workflow_id: str):
+    db = get_db()
+    await db.workflows.update_one(
+        {"id": workflow_id},
+        {"$unset": {"share_token": ""}, "$set": {"updated_at": _now()}},
+    )
+    return {"ok": True}

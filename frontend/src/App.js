@@ -4,6 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
 import WorkflowsPage from "@/pages/WorkflowsPage";
 import EditorPage from "@/pages/EditorPage";
+import SharedView from "@/pages/SharedView";
 import { useThemeStore } from "@/store/themeStore";
 
 function ThemeBootstrap({ children }) {
@@ -25,6 +26,7 @@ function App() {
             <Route path="/" element={<Navigate to="/workflows" replace />} />
             <Route path="/workflows" element={<WorkflowsPage />} />
             <Route path="/workflows/:id" element={<EditorPage />} />
+            <Route path="/shared/:token" element={<SharedView />} />
           </Routes>
         </BrowserRouter>
         <Toaster richColors position="bottom-right" />

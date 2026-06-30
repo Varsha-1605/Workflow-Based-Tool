@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 from datetime import datetime, timezone
 
-from routers import workflows, executions, agents
+from routers import workflows, executions, agents, shared
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -36,6 +36,7 @@ app.state.db = db
 api_router.include_router(workflows.router)
 api_router.include_router(executions.router)
 api_router.include_router(agents.router)
+api_router.include_router(shared.router)
 app.include_router(api_router)
 
 app.add_middleware(
