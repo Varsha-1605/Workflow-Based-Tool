@@ -1,0 +1,163 @@
+{
+  "theme": {
+    "mode": "toggle",
+    "archetype": "4 (Swiss & High-Contrast)",
+    "description": "A precision-focused, highly functional UI that feels like a developer's control room. Minimalist, high contrast, avoiding generic AI slop. It relies on 1px borders, crisp typography, and intentional negative space to separate complex workflow data."
+  },
+  "typography": {
+    "font_families": {
+      "heading": "Geist, 'Cabinet Grotesk', sans-serif",
+      "body": "Geist, 'Inter', sans-serif",
+      "mono": "'Geist Mono', 'JetBrains Mono', monospace"
+    },
+    "scale": {
+      "h1": "text-3xl sm:text-4xl font-semibold tracking-tight",
+      "h2": "text-2xl sm:text-3xl font-medium tracking-tight",
+      "h3": "text-xl font-medium tracking-tight",
+      "node_title": "text-sm font-semibold tracking-tight",
+      "body": "text-sm",
+      "label": "text-xs font-medium uppercase tracking-[0.05em]",
+      "code": "text-xs font-mono"
+    },
+    "rules": [
+      "Use mono font for JSON configurations, logs, and technical IDs.",
+      "Never center-align UI panels. Left-align for scannability.",
+      "Headings should have tight tracking (-0.02em to -0.04em)."
+    ]
+  },
+  "colors": {
+    "light": {
+      "background": "#F7F7F8",
+      "surface": "#FFFFFF",
+      "surface_hover": "#F0F0F1",
+      "border": "#E4E4E7",
+      "border_focus": "#09090B",
+      "text_primary": "#09090B",
+      "text_secondary": "#71717A",
+      "accent": "#09090B",
+      "accent_foreground": "#FFFFFF",
+      "canvas_dots": "#D4D4D8",
+      "node_categories": {
+        "trigger": "#EAB308",
+        "agent": "#2563EB",
+        "logic": "#EA580C",
+        "action": "#059669",
+        "utility": "#52525B"
+      }
+    },
+    "dark": {
+      "background": "#09090B",
+      "surface": "#18181B",
+      "surface_hover": "#27272A",
+      "border": "#27272A",
+      "border_focus": "#FAFAFA",
+      "text_primary": "#FAFAFA",
+      "text_secondary": "#A1A1AA",
+      "accent": "#FAFAFA",
+      "accent_foreground": "#09090B",
+      "canvas_dots": "#27272A",
+      "node_categories": {
+        "trigger": "#FACC15",
+        "agent": "#3B82F6",
+        "logic": "#F97316",
+        "action": "#10B981",
+        "utility": "#A1A1AA"
+      }
+    }
+  },
+  "layout": {
+    "structure": "grid h-screen w-full grid-rows-[auto_1fr] overflow-hidden",
+    "top_nav": {
+      "classes": "col-span-full flex h-14 items-center justify-between border-b border-border bg-background px-4 z-50",
+      "elements": ["Logo", "Project Name Input", "Save Button", "Run Button", "Theme Toggle", "User Menu"]
+    },
+    "main_workspace": {
+      "classes": "grid grid-cols-[280px_1fr_320px] h-[calc(100vh-3.5rem)]",
+      "panels": {
+        "left_sidebar": {
+          "purpose": "Node Palette",
+          "classes": "border-r border-border bg-surface flex flex-col h-full overflow-hidden",
+          "internal": "Search bar sticky top, collapsible categories, draggable items."
+        },
+        "center_canvas": {
+          "purpose": "React Flow Workspace",
+          "classes": "bg-background relative h-full w-full",
+          "internal": "Dot pattern background, minimap bottom-left, zoom controls bottom-right."
+        },
+        "right_sidebar": {
+          "purpose": "Node Configuration Panel",
+          "classes": "border-l border-border bg-surface flex flex-col h-full overflow-hidden transition-all duration-300",
+          "internal": "Dynamic form based on selected node, sticky header with node name, JSON preview toggle."
+        },
+        "bottom_panel": {
+          "purpose": "Execution Logs & Console",
+          "classes": "absolute bottom-0 left-0 right-0 h-48 border-t border-border bg-surface/95 backdrop-blur-md transform transition-transform z-40",
+          "internal": "Tabbed view (Logs, Errors, History), mono-spaced text, auto-scroll."
+        }
+      }
+    }
+  },
+  "components": {
+    "nodes": {
+      "style": "bg-surface border border-border rounded-lg shadow-sm w-64 transition-all",
+      "hover": "hover:shadow-md hover:border-border_focus",
+      "selected": "ring-2 ring-accent ring-offset-2 ring-offset-background",
+      "header": "flex items-center gap-2 p-3 border-b border-border",
+      "body": "p-3 space-y-2",
+      "ports": "w-3 h-3 bg-surface border-2 border-border_focus rounded-full",
+      "categories": [
+        { "name": "Trigger", "types": ["Trigger"], "color_key": "trigger" },
+        { "name": "Agents", "types": ["Email Agent", "CRM Agent", "Knowledge Agent", "Slack Agent", "AI Agent"], "color_key": "agent" },
+        { "name": "Logic", "types": ["Condition", "Loop", "Merge"], "color_key": "logic" },
+        { "name": "Utility", "types": ["Human Approval", "End"], "color_key": "utility" }
+      ]
+    },
+    "forms": {
+      "input": "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+      "label": "text-xs font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+    },
+    "buttons": {
+      "primary": "bg-accent text-accent_foreground hover:opacity-90 inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 h-9 px-4 py-2",
+      "outline": "border border-border bg-transparent hover:bg-surface_hover text-text_primary h-9 px-4 py-2 rounded-md text-sm font-medium transition-colors"
+    }
+  },
+  "icons_library": "lucide-react",
+  "motion": {
+    "transitions": "transition-all duration-200 ease-in-out",
+    "execution_highlight": "animate-pulse ring-2 ring-green-500",
+    "edge_animated": "stroke-dasharray-5 animate-dash"
+  },
+  "testing_attributes": {
+    "rule": "All interactive elements must have a data-testid attribute.",
+    "examples": [
+      "data-testid='run-workflow-btn'",
+      "data-testid='node-palette-item-[type]'",
+      "data-testid='canvas-node-[id]'",
+      "data-testid='config-panel-save'"
+    ]
+  },
+  "media": {
+    "image_urls": [
+      {
+        "url": "https://images.pexels.com/photos/10653941/pexels-photo-10653941.jpeg",
+        "category": "abstract_dark_flow",
+        "description": "Dynamic abstract blue light patterns for empty states or workflow covers in dark mode."
+      },
+      {
+        "url": "https://images.pexels.com/photos/36519132/pexels-photo-36519132.jpeg",
+        "category": "abstract_grid_light",
+        "description": "Perforated metal screen abstract for empty state illustrations in light mode."
+      }
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Ensure `reactflow` (or `@xyflow/react`) is used for the canvas environment. Use the Background component with a 'dots' variant.",
+    "Do NOT use HTML `<select>` or `<input type='date'>`. Rely on Shadcn UI equivalents heavily customized for the tight spacing of a control panel.",
+    "Build the UI focusing on keyboard shortcuts and accessibility.",
+    "Use Lucide icons to distinctively mark each Node type (e.g., Zap for Trigger, Bot for AI Agent, Mail for Email Agent).",
+    "Include a visible Theme Toggle button in the Top Nav to switch between the Light and Dark tokens.",
+    "For edges, use Bezier curves. Animate edges when the workflow is 'running' by updating the edge styles dynamically.",
+    "Ensure the JSON editor in the right sidebar uses a monospaced font and properly indents configuration.",
+    "Ensure ALL interactive elements include `data-testid` as required by the testing attributes section."
+  ]
+}
