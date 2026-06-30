@@ -6,6 +6,7 @@ from typing import Any
 
 from services.agents_runtime import run_agent
 from services.validator import validate_workflow
+from services.execution.planner import ExecutionPlanner
 
 
 def _now_iso():
@@ -40,6 +41,8 @@ async def execute_workflow(db, workflow: dict, execution_id: str, resume_state: 
     nodes = workflow["nodes"]
     edges = workflow["edges"]
     nodes_by_id = {n["id"]: n for n in nodes}
+    planner = ExecutionPlanner(db)
+    shared_context: dict = {"node_outputs": {}, "shared": {}}
 
     # Adjacency + predecessor counts
     successors: dict[str, list[dict]] = {n["id"]: [] for n in nodes}
@@ -117,7 +120,11 @@ async def execute_workflow(db, workflow: dict, execution_id: str, resume_state: 
                           "decision": approval_decision, "auto": False}
                 await asyncio.sleep(0.1)
             else:
-                result = await run_agent(node["data"]["nodeType"], node["data"].get("config", {}), input_data)
+                preds_list = predecessors.get(node_id, [])
+                pred_outputs = [outputs.get(p) for p in preds_list] if preds_list else []
+                shared_context["node_outputs"] = outputs
+                shared_context["input"] = pred_outputs[0] if len(pred_outputs) == 1 else pred_outputs
+                result = await planner.run_definition(node, pred_outputs, shared_context)
             duration = int((time.time() - t0) * 1000)
             outputs[node_id] = result
             node_status[node_id] = "success"
