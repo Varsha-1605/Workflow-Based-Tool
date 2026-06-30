@@ -1,0 +1,26 @@
+{
+  "summary": "First-finish smoke test of Agentic Workflow Platform. Backend CRUD + validate + execute (incl. real LLM ai_agent) all working. Frontend list, editor, palette, config panel, run flow with live log streaming and theme toggle verified.",
+  "tested_scope": ["backend", "frontend", "integration"],
+  "passed": [
+    "GET /api/workflows returns 2 seeded workflows ('Customer Support Triage', 'Lead Enrichment & Scoring')",
+    "GET /api/agents returns 11 node types across categories Trigger/Agents/Logic/Utility",
+    "POST /api/workflows creates workflow; GET /api/workflows/{id} retrieves it",
+    "PUT /api/workflows/{id} updates name and bumps updated_at",
+    "POST /api/workflows/{id}/duplicate creates copy with '(Copy)' suffix",
+    "DELETE /api/workflows/{id} returns {ok:true}",
+    "POST /api/workflows/{id}/validate returns valid=true for seeded Customer Support Triage",
+    "POST /api/workflows/{id}/validate returns valid=false with 'Missing Trigger (start) node' issue when trigger absent",
+    "POST /api/execute/{id} starts execution; polling /api/executions/{exec_id} reaches status=success with 16 logs and node_status filled for all 7 nodes (real ai_agent LLM call succeeded)",
+    "Frontend WorkflowsPage shows both cards with metadata; theme-toggle switches dark<->light without layout break",
+    "Clicking card navigates to /workflows/{id}; React Flow canvas renders 6 nodes for Lead Enrichment workflow",
+    "Node palette shows all 11 items grouped by category with search input",
+    "Clicking a canvas node opens config-panel with Config + JSON tabs",
+    "btn-run-workflow triggers execution; execution-status-badge shows RUNNING; logs-panel streams timestamped logs ([Manual Trigger] started/completed, [Find Customer] started/completed, [Score Lead] started/completed...) confirming live polling and node animations"
+  ],
+  "failed": [],
+  "action_items": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true,
+  "notes": "EMERGENT_LLM_KEY working; ai_agent node executed real LLM call in ~2.7s within workflow. test_credentials.md not required (no auth in app)."
+}
