@@ -20,4 +20,5 @@ export const api = {
   getExecution: (eid) => http.get(`/executions/${eid}`).then((r) => r.data),
   listExecutions: (wid) =>
     http.get("/executions", { params: { workflow_id: wid } }).then((r) => r.data),
+  streamExecutionUrl: (eid) => `${API}/executions/${eid}/stream`,
 };

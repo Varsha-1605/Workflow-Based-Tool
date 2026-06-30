@@ -3,9 +3,9 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useThemeStore } from "@/store/themeStore";
-import { Save, Play, Moon, Sun, ArrowLeft, Undo2, Redo2, Workflow as WorkflowIcon, Terminal } from "lucide-react";
+import { Save, Play, Moon, Sun, ArrowLeft, Undo2, Redo2, Workflow as WorkflowIcon, Terminal, Download, Upload, History } from "lucide-react";
 
-export default function TopNav({ workflowName, onNameChange, onSave, onRun, onUndo, onRedo, onToggleLogs, running }) {
+export default function TopNav({ workflowName, onNameChange, onSave, onRun, onUndo, onRedo, onToggleLogs, onExport, onImport, onOpenHistory, running }) {
   const theme = useThemeStore((s) => s.theme);
   const toggle = useThemeStore((s) => s.toggle);
 
@@ -68,6 +68,36 @@ export default function TopNav({ workflowName, onNameChange, onSave, onRun, onUn
           title="Logs"
         >
           <Terminal size={15} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onOpenHistory}
+          data-testid="btn-history"
+          className="h-9 w-9"
+          title="Execution History"
+        >
+          <History size={15} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onExport}
+          data-testid="btn-export"
+          className="h-9 w-9"
+          title="Export JSON"
+        >
+          <Download size={15} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onImport}
+          data-testid="btn-import"
+          className="h-9 w-9"
+          title="Import JSON"
+        >
+          <Upload size={15} />
         </Button>
         <Button
           variant="ghost"

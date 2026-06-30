@@ -16,6 +16,7 @@ import NodePalette from "@/components/NodePalette";
 import ConfigPanel from "@/components/ConfigPanel";
 import LogsPanel from "@/components/LogsPanel";
 import AgenticNode from "@/components/AgenticNode";
+import HistoryDrawer from "@/components/HistoryDrawer";
 
 const nodeTypes = { agentic: AgenticNode };
 
@@ -28,6 +29,8 @@ function EditorInner() {
   const [workflow, setWorkflow] = useState(null);
   const [workflowName, setWorkflowName] = useState("");
   const [logsOpen, setLogsOpen] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const fileInputRef = useRef(null);
 
   const nodes = useFlowStore((s) => s.nodes);
   const edges = useFlowStore((s) => s.edges);
@@ -126,22 +129,61 @@ function EditorInner() {
   };
 
   // Poll execution
+  // Stream execution via SSE (replaces polling)
   useEffect(() => {
     if (!executionId || executionStatus !== "running") return;
-    const interval = setInterval(async () => {
+    const es = new EventSource(api.streamExecutionUrl(executionId));
+    es.onmessage = (msg) => {
       try {
-        const exec = await api.getExecution(executionId);
-        setLogs(exec.logs || []);
-        setNodeStatus(exec.node_status || {});
-        if (exec.status === "success" || exec.status === "failed") {
-          setExecutionStatus(exec.status);
-          if (exec.status === "success") toast.success("Workflow completed");
-          else toast.error("Workflow failed: " + (exec.error || "unknown error"));
+        const data = JSON.parse(msg.data);
+        setLogs(data.logs || []);
+        setNodeStatus(data.node_status || {});
+        if (data.status === "success" || data.status === "failed") {
+          setExecutionStatus(data.status);
+          if (data.status === "success") toast.success("Workflow completed");
+          else toast.error("Workflow failed: " + (data.error || "unknown error"));
+          es.close();
         }
-      } catch (e) { /* ignore */ }
-    }, 600);
-    return () => clearInterval(interval);
+      } catch (e) { /* ignore parse errors */ }
+    };
+    es.onerror = () => { es.close(); };
+    return () => es.close();
   }, [executionId, executionStatus, setLogs, setNodeStatus, setExecutionStatus]);
+
+  // Export JSON
+  const handleExport = () => {
+    const payload = { name: workflowName, nodes, edges, viewport: workflow?.viewport };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${workflowName.replace(/\s+/g, "_")}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Workflow exported");
+  };
+
+  const handleImport = () => fileInputRef.current?.click();
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
+        toast.error("Invalid workflow JSON");
+        return;
+      }
+      setWorkflowName(data.name || workflowName);
+      setGraph({ nodes: data.nodes, edges: data.edges });
+      toast.success("Imported. Click Save to persist.");
+    } catch (err) {
+      toast.error("Failed to parse JSON: " + err.message);
+    } finally {
+      e.target.value = "";
+    }
+  };
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -170,7 +212,18 @@ function EditorInner() {
         onUndo={undo}
         onRedo={redo}
         onToggleLogs={() => setLogsOpen((v) => !v)}
+        onExport={handleExport}
+        onImport={handleImport}
+        onOpenHistory={() => setHistoryOpen(true)}
         running={executionStatus === "running"}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/json"
+        className="hidden"
+        onChange={handleImportFile}
+        data-testid="import-file-input"
       />
       <div className="flex h-full overflow-hidden relative">
         <NodePalette />
@@ -210,6 +263,11 @@ function EditorInner() {
           <LogsPanel open={logsOpen} onClose={() => setLogsOpen(false)} />
         </div>
         <ConfigPanel />
+        <HistoryDrawer
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          workflowId={id}
+        />
       </div>
     </div>
   );

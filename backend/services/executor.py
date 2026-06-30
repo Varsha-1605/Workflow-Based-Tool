@@ -110,9 +110,13 @@ async def execute_workflow(db, workflow: dict, execution_id: str):
                              duration_ms=int((time.time() - started) * 1000))
             return
 
-        # Enqueue successors (simple BFS - condition branching: take both for prototype)
-        for nxt in adj.get(node_id, []):
-            queue.append(nxt)
+        # Enqueue successors. For condition nodes, only follow the matching branch.
+        out_edges = [e for e in edges if e["source"] == node_id]
+        if node_type == "condition":
+            branch = "true" if result.get("result") else "false"
+            out_edges = [e for e in out_edges if (e.get("sourceHandle") or "true") == branch]
+        for e in out_edges:
+            queue.append(e["target"])
 
         # Pacing - lets the UI animate
         await asyncio.sleep(0.15)

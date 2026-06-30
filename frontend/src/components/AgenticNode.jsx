@@ -23,6 +23,7 @@ function AgenticNode({ id, data, selected }) {
   const Icon = getIcon(ICON_MAP[data.nodeType] || "Box");
   const showInput = data.nodeType !== "trigger";
   const showOutput = data.nodeType !== "end";
+  const isCondition = data.nodeType === "condition";
 
   const statusClass =
     status === "running" ? "node-running" :
@@ -75,13 +76,33 @@ function AgenticNode({ id, data, selected }) {
         )}
       </div>
 
-      {showOutput && (
+      {showOutput && !isCondition && (
         <Handle
           type="source"
           position={Position.Right}
           id="out"
           className="!w-3 !h-3"
         />
+      )}
+      {isCondition && (
+        <>
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="true"
+            style={{ top: "35%" }}
+            className="!w-3 !h-3 !bg-emerald-500 !border-emerald-600"
+          />
+          <div className="absolute right-[-44px] top-[28%] text-[10px] font-mono text-emerald-500 uppercase tracking-wider pointer-events-none">true</div>
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="false"
+            style={{ top: "70%" }}
+            className="!w-3 !h-3 !bg-red-500 !border-red-600"
+          />
+          <div className="absolute right-[-44px] top-[63%] text-[10px] font-mono text-red-500 uppercase tracking-wider pointer-events-none">false</div>
+        </>
       )}
     </div>
   );

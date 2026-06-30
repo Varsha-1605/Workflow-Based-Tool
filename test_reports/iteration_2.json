@@ -1,0 +1,20 @@
+{
+  "summary": "Iteration 2 testing of 4 enhancements (condition branch filtering, SSE log streaming, History drawer, Import/Export). Backend smoke + 4 feature checks PASS. Frontend editor TopNav buttons + condition TRUE/FALSE labels + History drawer + Export download + live SSE logs all PASS.",
+  "tested_scope": ["backend", "frontend", "integration"],
+  "passed": [
+    "Backend: Condition branch filtering - built trigger->condition->2 branches->end; node_status contained only the matching branch (n4) and never the other (n3). Only ONE branch executes as expected.",
+    "Backend: GET /api/executions/{id}/stream returns Content-Type text/event-stream and emits 7 SSE data frames, final frame status=success with 10 log entries.",
+    "Backend CRUD intact: GET workflow 200, POST validate 200, POST duplicate 200 (returns new id with '(Copy)' name), GET executions?workflow_id 200, DELETE 200.",
+    "Frontend: btn-history, btn-export, btn-import, import-file-input all present in DOM on EditorPage.",
+    "Frontend: Clicking btn-history opens HistoryDrawer (data-testid='history-drawer') listing prior runs (e.g., '6/30/2026 11:07:12 AM success 6219ms').",
+    "Frontend: btn-export triggers browser download with filename 'Lead_Enrichment_&_Scoring.json'.",
+    "Frontend: Lead Enrichment workflow renders Condition node 'Score > 70?' with TRUE (green) and FALSE (red) labels next to source handles (visible in screenshot).",
+    "Frontend: Clicking Run starts execution; LogsPanel switches to RUNNING badge and shows 7+ timestamped log entries streaming in (Manual Trigger, Find Customer, Score Lead start/complete with durations) - SSE live streaming confirmed visually."
+  ],
+  "failed": [],
+  "action_items": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true,
+  "notes": "Minor non-blocking React Flow console warning about nodeTypes memoization and Radix DialogContent missing aria-describedby - cosmetic only, not part of this iteration's scope. Playwright selector [data-testid^='log-entry'] returned 0 but logs are visibly present in screenshot (different testid naming); SSE streaming is confirmed working both via curl and visual inspection."
+}
