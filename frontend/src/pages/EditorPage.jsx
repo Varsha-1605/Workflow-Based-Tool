@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import ReactFlow, {
   Background,
@@ -36,6 +36,7 @@ function EditorInner() {
 
   const nodes = useFlowStore((s) => s.nodes);
   const edges = useFlowStore((s) => s.edges);
+  const catalog = useFlowStore((s) => s.agentsCatalog);
   const onNodesChange = useFlowStore((s) => s.onNodesChange);
   const onEdgesChange = useFlowStore((s) => s.onEdgesChange);
   const onConnect = useFlowStore((s) => s.onConnect);
@@ -53,6 +54,12 @@ function EditorInner() {
   const executionStatus = useFlowStore((s) => s.executionStatus);
   const nodeStatus = useFlowStore((s) => s.nodeStatus);
   const executionId = useFlowStore((s) => s.executionId);
+
+  // nodeType -> accent color, sourced from the Definition catalog (MiniMap).
+  const typeColor = useMemo(
+    () => Object.fromEntries((catalog || []).map((c) => [c.type, c.color || "#71717A"])),
+    [catalog]
+  );
 
   // Highlight running edges based on node status
   const styledEdges = edges.map((e) => {
@@ -327,13 +334,7 @@ function EditorInner() {
             <MiniMap
               position="bottom-left"
               maskColor="rgba(0,0,0,0.08)"
-              nodeColor={(n) => {
-                const t = n.data?.nodeType;
-                if (t === "trigger") return "#EAB308";
-                if (["email_agent","crm_agent","knowledge_agent","slack_agent","ai_agent"].includes(t)) return "#3B82F6";
-                if (["condition","loop","merge"].includes(t)) return "#F97316";
-                return "#71717A";
-              }}
+              nodeColor={(n) => typeColor[n.data?.nodeType] || "#71717A"}
               pannable zoomable
             />
           </ReactFlow>

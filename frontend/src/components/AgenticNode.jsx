@@ -1,34 +1,31 @@
 import React, { memo } from "react";
 import { Handle, Position } from "reactflow";
 import { useFlowStore } from "@/store/flowStore";
-import { getIcon, getNodeStyle } from "@/lib/nodeStyles";
-
-const ICON_MAP = {
-  trigger: "Zap",
-  email_agent: "Mail",
-  crm_agent: "Users",
-  knowledge_agent: "BookOpen",
-  slack_agent: "MessageSquare",
-  ai_agent: "Bot",
-  condition: "GitBranch",
-  loop: "Repeat",
-  merge: "GitMerge",
-  human_approval: "UserCheck",
-  end: "Flag",
-};
+import { getNodeVisual, resolvePorts } from "@/lib/nodeStyles";
+import { fieldVisible } from "@/lib/configFields";
 
 function AgenticNode({ id, data, selected }) {
   const status = useFlowStore((s) => s.nodeStatus[id]);
-  const style = getNodeStyle(data.nodeType);
-  const Icon = getIcon(ICON_MAP[data.nodeType] || "Box");
-  const showInput = data.nodeType !== "trigger";
-  const showOutput = data.nodeType !== "end";
-  const isCondition = data.nodeType === "condition";
+  const entry = useFlowStore((s) => s.agentsCatalog.find((c) => c.type === data.nodeType));
+
+  const { Icon, color } = getNodeVisual(entry);
+  const { inputs, outputs } = resolvePorts(entry);
+
+  // Only show config values whose field is currently visible (respects show_if),
+  // so a value that doesn't apply to the current mode never shows on the card.
+  const schema = entry?.config_schema || [];
+  const visibleConfig = Object.entries(data.config || {}).filter(([k]) => {
+    const f = schema.find((s) => s.key === k);
+    return !f || fieldVisible(f, data.config);
+  });
 
   const statusClass =
     status === "running" ? "node-running" :
     status === "success" ? "node-success" :
-    status === "failed" ? "node-failed" : "";
+    status === "failed" ? "node-failed" :
+    status === "skipped" ? "node-skipped" : "";
+
+  const portTop = (i, count) => `${((i + 1) / (count + 1)) * 100}%`;
 
   return (
     <div
@@ -37,17 +34,26 @@ function AgenticNode({ id, data, selected }) {
         selected ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""
       } ${statusClass}`}
     >
-      {showInput && (
+      {inputs.map((p, i) => (
         <Handle
+          key={p.id}
           type="target"
           position={Position.Left}
-          id="in"
+          id={p.id}
+          data-testid={`node-${id}-in-${p.id}`}
+          style={{
+            top: portTop(i, inputs.length),
+            ...(p.color ? { background: p.color, borderColor: p.color } : {}),
+          }}
           className="!w-3 !h-3"
         />
-      )}
+      ))}
 
       <div className="flex items-center gap-2.5 p-3 border-b border-border">
-        <div className={`${style.bg} ${style.text} w-7 h-7 rounded-md flex items-center justify-center shrink-0`}>
+        <div
+          className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 text-white"
+          style={{ backgroundColor: color }}
+        >
           <Icon size={16} strokeWidth={2.25} />
         </div>
         <div className="min-w-0 flex-1">
@@ -59,51 +65,46 @@ function AgenticNode({ id, data, selected }) {
       </div>
 
       <div className="p-3 text-xs text-muted-foreground font-mono">
-        {Object.keys(data.config || {}).length === 0 ? (
+        {visibleConfig.length === 0 ? (
           <span className="italic">no config</span>
         ) : (
           <div className="space-y-0.5">
-            {Object.entries(data.config).slice(0, 3).map(([k, v]) => (
+            {visibleConfig.slice(0, 3).map(([k, v]) => (
               <div key={k} className="truncate">
                 <span className="text-foreground/70">{k}:</span>{" "}
                 <span className="text-foreground">{String(v).slice(0, 28)}</span>
               </div>
             ))}
-            {Object.keys(data.config).length > 3 && (
-              <div className="text-foreground/50">+{Object.keys(data.config).length - 3} more</div>
+            {visibleConfig.length > 3 && (
+              <div className="text-foreground/50">+{visibleConfig.length - 3} more</div>
             )}
           </div>
         )}
       </div>
 
-      {showOutput && !isCondition && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          id="out"
-          className="!w-3 !h-3"
-        />
-      )}
-      {isCondition && (
-        <>
+      {outputs.map((p, i) => (
+        <React.Fragment key={p.id}>
           <Handle
             type="source"
             position={Position.Right}
-            id="true"
-            style={{ top: "35%" }}
-            className="!w-3 !h-3 !bg-emerald-500 !border-emerald-600"
+            id={p.id}
+            data-testid={`node-${id}-out-${p.id}`}
+            style={{
+              top: portTop(i, outputs.length),
+              ...(p.color ? { background: p.color, borderColor: p.color } : {}),
+            }}
+            className="!w-3 !h-3"
           />
-          <div className="absolute right-[-44px] top-[28%] text-[10px] font-mono text-emerald-500 uppercase tracking-wider pointer-events-none">true</div>
-          <Handle
-            type="source"
-            position={Position.Right}
-            id="false"
-            style={{ top: "70%" }}
-            className="!w-3 !h-3 !bg-red-500 !border-red-600"
-          />
-          <div className="absolute right-[-44px] top-[63%] text-[10px] font-mono text-red-500 uppercase tracking-wider pointer-events-none">false</div>
-        </>
-      )}
+          {p.label && (
+            <div
+              className="absolute right-[-42px] text-[10px] font-mono uppercase tracking-wider pointer-events-none"
+              style={{ top: `calc(${portTop(i, outputs.length)} - 7px)`, color: p.color || undefined }}
+            >
+              {p.label}
+            </div>
+          )}
+        </React.Fragment>
+      ))}
     </div>
   );
 }

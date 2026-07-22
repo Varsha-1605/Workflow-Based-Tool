@@ -1,29 +1,17 @@
 import React, { useState, useMemo } from "react";
 import { useFlowStore } from "@/store/flowStore";
-import { getIcon, getNodeStyle } from "@/lib/nodeStyles";
+import { getNodeVisual } from "@/lib/nodeStyles";
 import { Input } from "@/components/ui/input";
 import { Search, ChevronDown } from "lucide-react";
 
-const ICON_MAP = {
-  trigger: "Zap",
-  email_agent: "Mail",
-  crm_agent: "Users",
-  knowledge_agent: "BookOpen",
-  slack_agent: "MessageSquare",
-  ai_agent: "Bot",
-  condition: "GitBranch",
-  loop: "Repeat",
-  merge: "GitMerge",
-  human_approval: "UserCheck",
-  end: "Flag",
-};
-
-const CATEGORY_ORDER = ["Trigger", "Agents", "Logic", "Utility"];
+// Preferred ordering; any category the catalog returns that isn't listed here
+// is appended after these in first-seen order.
+const CATEGORY_ORDER = ["Workflow", "Trigger", "AI", "Agents", "Variables", "Logic", "Utility"];
 
 export default function NodePalette() {
   const catalog = useFlowStore((s) => s.agentsCatalog);
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState({ Trigger: true, Agents: true, Logic: true, Utility: true });
+  const [open, setOpen] = useState({});
 
   const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -32,11 +20,19 @@ export default function NodePalette() {
     );
     const out = {};
     filtered.forEach((c) => {
-      out[c.category] = out[c.category] || [];
-      out[c.category].push(c);
+      const cat = c.category || "Other";
+      out[cat] = out[cat] || [];
+      out[cat].push(c);
     });
     return out;
   }, [catalog, query]);
+
+  // Known categories first, then any extras present in the catalog.
+  const categories = useMemo(() => {
+    const present = Object.keys(grouped);
+    const extras = present.filter((c) => !CATEGORY_ORDER.includes(c));
+    return [...CATEGORY_ORDER, ...extras];
+  }, [grouped]);
 
   const onDragStart = (event, entry) => {
     event.dataTransfer.setData("application/agentic-node", JSON.stringify(entry));
@@ -65,10 +61,10 @@ export default function NodePalette() {
       </div>
 
       <div className="flex-1 overflow-y-auto px-2 py-2 space-y-3">
-        {CATEGORY_ORDER.map((cat) => {
+        {categories.map((cat) => {
           const items = grouped[cat];
           if (!items?.length) return null;
-          const isOpen = open[cat];
+          const isOpen = open[cat] !== false; // default open
           return (
             <div key={cat}>
               <button
@@ -82,8 +78,7 @@ export default function NodePalette() {
               {isOpen && (
                 <div className="space-y-1 mt-1">
                   {items.map((entry) => {
-                    const style = getNodeStyle(entry.type);
-                    const Icon = getIcon(ICON_MAP[entry.type] || "Box");
+                    const { Icon, color } = getNodeVisual(entry);
                     return (
                       <div
                         key={entry.type}
@@ -92,7 +87,10 @@ export default function NodePalette() {
                         data-testid={`palette-item-${entry.type}`}
                         className="cursor-grab active:cursor-grabbing rounded-md border border-border bg-background hover:bg-secondary px-2.5 py-2 flex items-center gap-2.5 transition-colors"
                       >
-                        <div className={`${style.bg} ${style.text} w-7 h-7 rounded-md flex items-center justify-center shrink-0`}>
+                        <div
+                          className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 text-white"
+                          style={{ backgroundColor: color }}
+                        >
                           <Icon size={14} strokeWidth={2.25} />
                         </div>
                         <div className="min-w-0 flex-1">

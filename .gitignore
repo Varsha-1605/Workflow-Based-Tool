@@ -51,7 +51,8 @@ __pycache__/
 *pyc*
 venv/
 .venv/
-
+.env
+myenv/
 # Development tools
 chainlit.md
 .chainlit
@@ -90,3 +91,7 @@ frontend/node_modules/.cache/default-development/11.pack
 credentials.json
 *.key
 .credentials
+
+folder_structure/
+.env.example
+.gitconfig

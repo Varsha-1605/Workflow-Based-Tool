@@ -11,10 +11,10 @@ def validate_workflow(nodes: list[dict], edges: list[dict]) -> ValidationResult:
 
     node_ids = {n["id"] for n in nodes}
 
-    # Must have a Trigger / start node
+    # Must have a Start node (nodeType "trigger" — the internal key is unchanged)
     starts = [n for n in nodes if n["data"]["nodeType"] == "trigger"]
     if not starts:
-        issues.append(ValidationIssue(severity="error", message="Missing Trigger (start) node"))
+        issues.append(ValidationIssue(severity="error", message="Missing Start node"))
 
     # Must have an End node
     ends = [n for n in nodes if n["data"]["nodeType"] == "end"]

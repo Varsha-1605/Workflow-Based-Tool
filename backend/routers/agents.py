@@ -21,6 +21,7 @@ async def list_agents():
             "label": d["name"],
             "category": d.get("category", "Other"),
             "icon": d.get("icon", "Box"),
+            "color": d.get("color", "#52525B"),
             "description": d.get("description", ""),
             "inputs": extras.get("inputs", 1),
             "outputs": extras.get("outputs", 1),

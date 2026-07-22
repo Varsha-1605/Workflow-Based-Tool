@@ -98,6 +98,17 @@ export const useFlowStore = create((set, get) => ({
     });
   },
 
+  // Replace a node's config wholesale (used when a change also prunes fields
+  // that became hidden — e.g. switching Start mode to manual drops payload).
+  setNodeConfig: (id, config) => {
+    get().pushHistory();
+    set({
+      nodes: get().nodes.map((n) =>
+        n.id === id ? { ...n, data: { ...n.data, config } } : n
+      ),
+    });
+  },
+
   deleteSelected: () => {
     const { selectedNodeId, nodes, edges } = get();
     if (!selectedNodeId) return;

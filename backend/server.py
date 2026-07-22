@@ -1,29 +1,20 @@
 """FastAPI server for Visual Agentic AI Workflow Platform."""
 from fastapi import FastAPI, APIRouter, HTTPException
-from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
 import logging
-from pathlib import Path
 from datetime import datetime, timezone
 
+from core.settings import settings
+from database import db, get_client
 from routers import workflows, executions, agents, shared, definitions
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / ".env")
-
-mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
-
-app = FastAPI(title="Agentic Workflow Platform")
+app = FastAPI(title=settings.APP_NAME)
 api_router = APIRouter(prefix="/api")
 
 
 @api_router.get("/")
 async def root():
-    return {"message": "Agentic Workflow API", "version": "0.1.0"}
+    return {"message": "Agentic Workflow API", "version": settings.APP_VERSION}
 
 
 @api_router.get("/health")
@@ -43,7 +34,7 @@ app.include_router(api_router)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_origins=settings.cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -69,4 +60,4 @@ async def startup():
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    client.close()
+    get_client().close()

@@ -19,6 +19,7 @@ from typing import Any
 from services.validator import validate_workflow
 from services.execution.planner import ExecutionPlanner
 from services.execution.context import ExecutionContext
+from services.execution.status import NodeStatus, ExecutionStatus
 
 
 def _now_iso():
@@ -40,6 +41,7 @@ async def _resume_execution(db, execution_id: str):
         resume_state={
             "outputs": doc.get("node_outputs", {}),
             "node_status": doc.get("node_status", {}),
+            "variables": doc.get("variables", {}),
             "approval_decision": doc.get("approval_decision"),
         },
     )
@@ -108,34 +110,40 @@ async def execute_workflow(db, workflow: dict, execution_id: str, resume_state: 
             {"id": execution_id}, {"$set": {f"node_status.{node_id}": status}}
         )
 
+    # Track which skipped-node statuses we've already persisted (ready_nodes is
+    # sync, so it can't write to the DB itself).
+    persisted_skips: set[str] = set()
+
     # Initialize / resume state
     if resume_state:
         ctx.node_outputs = dict(resume_state.get("outputs", {}))
         ctx.node_status = dict(resume_state.get("node_status", {}))
+        ctx.variables = dict(resume_state.get("variables", {}))  # durable across pause/resume
+        persisted_skips = {nid for nid, st in ctx.node_status.items() if st == NodeStatus.SKIPPED}
         # Clear the awaiting_approval marker so the node can be picked up again
         for nid, st in list(ctx.node_status.items()):
-            if st == "awaiting_approval":
+            if st == NodeStatus.AWAITING_APPROVAL:
                 del ctx.node_status[nid]
         approval_decision = resume_state.get("approval_decision")
         started = time.time()
-        await set_status("running", pending_node_id=None, approval_decision=None)
+        await set_status(ExecutionStatus.RUNNING, pending_node_id=None, approval_decision=None)
         await log("info", f"Resumed (decision={approval_decision})")
     else:
         approval_decision = None
         started = time.time()
-        await set_status("running", node_status={}, node_outputs={})
+        await set_status(ExecutionStatus.RUNNING, node_status={}, node_outputs={}, variables={}, errors=[])
         await log("info", f"Starting workflow '{workflow['name']}'")
         v = validate_workflow(nodes, edges)
         if not v.valid:
             for issue in v.issues:
                 await log("error" if issue.severity == "error" else "warn",
                           issue.message, node_id=issue.node_id)
-            await set_status("failed", finished_at=_now_iso(), error="Validation failed")
+            await set_status(ExecutionStatus.FAILED, finished_at=_now_iso(), error="Validation failed")
             return
 
     async def run_one(node):
         node_id = node["id"]
-        await set_node_status(node_id, "running")
+        await set_node_status(node_id, NodeStatus.RUNNING)
         await log("info", "Node started", node_id=node_id, node_label=node["data"]["label"])
         t0 = time.time()
         try:
@@ -153,20 +161,36 @@ async def execute_workflow(db, workflow: dict, execution_id: str, resume_state: 
                 result = await planner.run_node(node, ctx)
             duration = int((time.time() - t0) * 1000)
             ctx.set_node_output(node_id, result)
-            ctx.set_node_status(node_id, "success")
+            ctx.set_node_status(node_id, NodeStatus.SUCCESS)
             ctx.record_metric(f"{node_id}.duration_ms", duration)
+            # Persist output + status, and the variables map (a node may have
+            # written to it via ctx.set_variable — keeps `var.*` durable).
             await db.executions.update_one(
                 {"id": execution_id},
-                {"$set": {f"node_outputs.{node_id}": result, f"node_status.{node_id}": "success"}},
+                {"$set": {
+                    f"node_outputs.{node_id}": result,
+                    f"node_status.{node_id}": NodeStatus.SUCCESS,
+                    "variables": ctx.variables,
+                }},
             )
             await log("success", "Node completed", node_id=node_id,
                       node_label=node["data"]["label"], duration_ms=duration)
             return True, result
         except Exception as e:
             duration = int((time.time() - t0) * 1000)
-            ctx.set_node_status(node_id, "failed")
-            ctx.add_error({"node_id": node_id, "error": str(e)})
-            await set_node_status(node_id, "failed")
+            ctx.set_node_status(node_id, NodeStatus.FAILED)
+            structured_error = {
+                "node_id": node_id,
+                "node_label": node["data"].get("label"),
+                "type": type(e).__name__,
+                "message": str(e),
+                "timestamp": _now_iso(),
+            }
+            ctx.add_error(structured_error)
+            await set_node_status(node_id, NodeStatus.FAILED)
+            await db.executions.update_one(
+                {"id": execution_id}, {"$push": {"errors": structured_error}}
+            )
             await log("error", f"Node failed: {e}", node_id=node_id,
                       node_label=node["data"]["label"], duration_ms=duration)
             return False, None
@@ -184,11 +208,11 @@ async def execute_workflow(db, workflow: dict, execution_id: str, resume_state: 
                 continue
             # All predecessors must have completed
             pred_states = [ctx.node_status.get(p) for p in preds]
-            if any(s is None or s in ("running",) for s in pred_states):
+            if any(s is None or s == NodeStatus.RUNNING for s in pred_states):
                 continue
-            if any(s == "failed" for s in pred_states):
-                # mark this node as skipped (do not run)
-                ctx.set_node_status(nid, "skipped")
+            if any(s == NodeStatus.FAILED for s in pred_states):
+                # a predecessor failed -> this node can never run
+                ctx.set_node_status(nid, NodeStatus.SKIPPED)
                 continue
             # Check condition routing - was this edge actually selected?
             incoming_edges = [e for e in edges if e["target"] == nid]
@@ -196,7 +220,7 @@ async def execute_workflow(db, workflow: dict, execution_id: str, resume_state: 
             for e in incoming_edges:
                 src = e["source"]
                 src_node = nodes_by_id.get(src)
-                if ctx.node_status.get(src) != "success":
+                if ctx.node_status.get(src) != NodeStatus.SUCCESS:
                     continue
                 if src_node and src_node["data"]["nodeType"] == "condition":
                     branch_taken = (ctx.node_outputs.get(src) or {}).get("branch")
@@ -211,12 +235,44 @@ async def execute_workflow(db, workflow: dict, execution_id: str, resume_state: 
                 out.append(n)
             else:
                 # All predecessors success, but none routed here -> skip
-                ctx.set_node_status(nid, "skipped")
+                ctx.set_node_status(nid, NodeStatus.SKIPPED)
         return out
+
+    async def persist_new_skips():
+        """ready_nodes() marks skips in-memory only; flush them to the DB so the
+        SSE stream / history reflect skipped nodes."""
+        for nid, st in list(ctx.node_status.items()):
+            if st == NodeStatus.SKIPPED and nid not in persisted_skips:
+                persisted_skips.add(nid)
+                await db.executions.update_one(
+                    {"id": execution_id}, {"$set": {f"node_status.{nid}": NodeStatus.SKIPPED}}
+                )
+
+    def mark_downstream_skips():
+        """After a failure, mark every node whose predecessors are all terminal-
+        and-non-success (failed/skipped) as skipped, to a fixpoint. A node with
+        at least one successful predecessor is left alone (its good branch may
+        still be runnable)."""
+        while True:
+            changed = False
+            for n in nodes:
+                nid = n["id"]
+                if nid in ctx.node_status:
+                    continue
+                preds = predecessors.get(nid, [])
+                if not preds:
+                    continue
+                pred_states = [ctx.node_status.get(p) for p in preds]
+                if all(s in (NodeStatus.FAILED, NodeStatus.SKIPPED) for s in pred_states):
+                    ctx.set_node_status(nid, NodeStatus.SKIPPED)
+                    changed = True
+            if not changed:
+                break
 
     # Main loop - run all currently-ready nodes in parallel each iteration
     while True:
         ready = ready_nodes()
+        await persist_new_skips()
         if not ready:
             break
 
@@ -227,21 +283,25 @@ async def execute_workflow(db, workflow: dict, execution_id: str, resume_state: 
         )
         if approval_node:
             await set_status(
-                "paused",
+                ExecutionStatus.PAUSED,
                 pending_node_id=approval_node["id"],
                 pending_node_label=approval_node["data"]["label"],
             )
             await log("warn", f"Awaiting human approval on '{approval_node['data']['label']}'",
                       node_id=approval_node["id"], node_label=approval_node["data"]["label"])
-            await set_node_status(approval_node["id"], "awaiting_approval")
+            await set_node_status(approval_node["id"], NodeStatus.AWAITING_APPROVAL)
             return  # exits; resumed via /approve endpoint
 
         # Run all ready nodes truly in parallel
         results = await asyncio.gather(*[run_one(n) for n in ready])
         if any(not ok for ok, _ in results):
-            await set_status("failed", finished_at=_now_iso(),
+            # Surface the most recent structured error onto the execution doc.
+            last_error = ctx.errors[-1] if ctx.errors else {"message": "A node failed"}
+            mark_downstream_skips()      # propagate skip to everything below the failure
+            await persist_new_skips()    # flush those skips to the DB
+            await set_status(ExecutionStatus.FAILED, finished_at=_now_iso(),
                              duration_ms=int((time.time() - started) * 1000),
-                             error="A node failed")
+                             error=last_error.get("message", "A node failed"))
             return
 
         # Reset approval_decision so subsequent approval nodes pause again
@@ -250,6 +310,12 @@ async def execute_workflow(db, workflow: dict, execution_id: str, resume_state: 
 
     total_ms = int((time.time() - started) * 1000)
     ctx.record_metric("total_duration_ms", total_ms)
-    await set_status("success", finished_at=_now_iso(), duration_ms=total_ms,
-                     pending_node_id=None, pending_node_label=None)
+    # Surface the End node's held result as the workflow's final result.
+    end_result = next(
+        (ctx.node_outputs.get(n["id"]) for n in nodes if n["data"]["nodeType"] == "end"
+         and ctx.node_status.get(n["id"]) == NodeStatus.SUCCESS),
+        None,
+    )
+    await set_status(ExecutionStatus.SUCCESS, finished_at=_now_iso(), duration_ms=total_ms,
+                     pending_node_id=None, pending_node_label=None, result=end_result)
     await log("success", f"Workflow completed in {total_ms}ms")

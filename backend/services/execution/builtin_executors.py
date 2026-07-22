@@ -62,3 +62,45 @@ class LlmTemplateExecutor(ExecutorBase):
             raise ValueError("AI agent handler not available for llm_template executor")
         merged = {**(definition.get("execution", {}).get("template") or {}), **config}
         return await fn(merged, input_data)
+
+
+# ---------------------------------------------------------------------------
+# Variables (Phase 7). These need the ExecutionContext to read/write ctx.variables,
+# which python_builtin handlers can't reach — hence dedicated executor kinds.
+# Config is already expression-resolved by the planner before execute() runs.
+# ---------------------------------------------------------------------------
+@register_executor("set_variable")
+class SetVariableExecutor(ExecutorBase):
+    """Store a value under a name so later nodes can read it via {{var.<name>}}."""
+
+    async def execute(self, ctx: ExecutionContext) -> Any:
+        cfg = ctx.current_config or {}
+        name = cfg.get("name") or cfg.get("key")
+        if not name:
+            raise ValueError("Set Variable requires a variable name")
+        # If no explicit value is given, fall back to this node's input.
+        value = cfg.get("value") if cfg.get("value") not in (None, "") else ctx.current_input
+        ctx.set_variable(name, value)
+        return {"name": name, "value": value}
+
+
+@register_executor("get_variable")
+class GetVariableExecutor(ExecutorBase):
+    """Read a previously-set variable and pass it downstream as this node's output."""
+
+    async def execute(self, ctx: ExecutionContext) -> Any:
+        cfg = ctx.current_config or {}
+        name = cfg.get("name") or cfg.get("key")
+        if not name:
+            raise ValueError("Get Variable requires a variable name")
+        return {"name": name, "value": ctx.get_variable(name)}
+
+
+@register_executor("template")
+class TemplateExecutor(ExecutorBase):
+    """Render a text template. `{{...}}` tokens (incl. {{var.x}}) are already
+    substituted by the planner, so this returns the resolved string."""
+
+    async def execute(self, ctx: ExecutionContext) -> Any:
+        cfg = ctx.current_config or {}
+        return {"rendered": cfg.get("template", "")}

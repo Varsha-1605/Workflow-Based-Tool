@@ -135,6 +135,7 @@
 }
 .node-success { box-shadow: 0 0 0 2px #10B981 !important; }
 .node-failed { box-shadow: 0 0 0 2px #EF4444 !important; }
+.node-skipped { opacity: 0.55; }
 
 /* Scrollbars */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
