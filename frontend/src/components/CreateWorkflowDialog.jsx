@@ -10,12 +10,12 @@ const TEMPLATES = [
   {
     id: "blank",
     name: "Blank canvas",
-    desc: "Start fresh with just a Trigger and End node.",
+    desc: "Start fresh with just a Start and End node.",
     Icon: FileText,
     build: () => ({
       nodes: [
         { id: "n1", type: "agentic", position: { x: 160, y: 220 },
-          data: { label: "Trigger", nodeType: "trigger",
+          data: { label: "Start", nodeType: "start",
             config: { trigger_type: "manual", payload: '{"hello":"world"}' } } },
         { id: "n2", type: "agentic", position: { x: 520, y: 220 },
           data: { label: "End", nodeType: "end", config: {} } },
@@ -26,12 +26,12 @@ const TEMPLATES = [
   {
     id: "ai-chain",
     name: "AI Chain",
-    desc: "Trigger → AI Agent → End. Add a real LLM call quickly.",
+    desc: "Start → AI Agent → End. Add a real LLM call quickly.",
     Icon: Workflow,
     build: () => ({
       nodes: [
         { id: "n1", type: "agentic", position: { x: 120, y: 220 },
-          data: { label: "Trigger", nodeType: "trigger",
+          data: { label: "Start", nodeType: "start",
             config: { trigger_type: "manual", payload: '{"topic":"workflow automation"}' } } },
         { id: "n2", type: "agentic", position: { x: 440, y: 220 },
           data: { label: "Generate", nodeType: "ai_agent",
@@ -51,12 +51,12 @@ const TEMPLATES = [
   {
     id: "approval",
     name: "Approval Gate",
-    desc: "Trigger → AI Agent → Human Approval → Slack → End.",
+    desc: "Start → AI Agent → Human Approval → Slack → End.",
     Icon: Mail,
     build: () => ({
       nodes: [
         { id: "n1", type: "agentic", position: { x: 80, y: 220 },
-          data: { label: "Trigger", nodeType: "trigger",
+          data: { label: "Start", nodeType: "start",
             config: { trigger_type: "manual", payload: '{"customer":"acme","amount":4200}' } } },
         { id: "n2", type: "agentic", position: { x: 380, y: 220 },
           data: { label: "Draft Refund", nodeType: "ai_agent",

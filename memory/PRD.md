@@ -19,7 +19,7 @@ source of truth.
   - `/workflows/:id` — editor (TopNav + Palette + Canvas + ConfigPanel + LogsPanel)
 - **Backend** — FastAPI + Motor (MongoDB)
   - Routers: workflows (CRUD+validate+duplicate), executions (start/list/get), agents (catalog)
-  - Services: `validator.py` (start/end/orphans/cycles), `executor.py` (BFS graph traversal with live status), `agents_runtime.py` (mock agents + real LLM AI Agent via `emergentintegrations.LlmChat`), `seed.py` (example workflows)
+  - Services: `validator.py` (start/end/orphans/cycles), `executor.py` (BFS graph traversal with live status), `agents_runtime.py` (mock agents + real LLM AI Agent via `LlmChat`), `seed.py` (example workflows)
 - **Storage** — MongoDB collections: `workflows`, `executions`
 
 ## What's Implemented (2026-02 Initial Release)

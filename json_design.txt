@@ -1,0 +1,58 @@
+
+{
+  "name": "Summarize Text",
+  "description": "Start → Set Variable → AI Agent → Output Parser → End",
+  "nodes": [
+    {
+      "id": "start",
+      "data": {
+        "label": "Start",
+        "config": { "trigger_type": "manual" }
+      }
+    },
+    {
+      "id": "set_variable",
+      "data": {
+        "label": "Set Variable",
+        "config": {
+          "name": "input_text",
+          "value": "Artificial Intelligence is transforming industries by automating repetitive tasks, improving decision-making through data analysis, and enabling intelligent assistants that can understand and generate natural language. Organizations are increasingly adopting AI to improve productivity and customer experience."
+        }
+      }
+    },
+    {
+      "id": "ai_agent",
+      "data": {
+        "label": "AI Agent",
+        "config": {
+          "provider": "bedrock",
+          "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+          "system_prompt": "You are a helpful AI assistant that summarizes text accurately and concisely.",
+          "prompt": "Summarize the following text in one sentence:\n\n{{var.input_text}}",
+          "temperature": 0.7,
+          "max_tokens": 2048
+        }
+      }
+    },
+    {
+      "id": "output_parser",
+      "data": {
+        "label": "Output Parser",
+        "config": { "format": "text" }
+      }
+    },
+    {
+      "id": "end",
+      "data": {
+        "label": "End",
+        "config": {}
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "start",          "sourceHandle": "out", "target": "set_variable", "targetHandle": "in" },
+    { "id": "e2", "source": "set_variable", "sourceHandle": "out", "target": "ai_agent",     "targetHandle": "in" },
+    { "id": "e3", "source": "ai_agent",     "sourceHandle": "out", "target": "output_parser",   "targetHandle": "in" },
+    { "id": "e4", "source": "output_parser",   "sourceHandle": "out", "target": "end",            "targetHandle": "in" }
+  ]
+}

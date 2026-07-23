@@ -1,7 +1,8 @@
 """Pydantic schemas for workflows, nodes, edges, executions."""
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import Any, Optional
 from datetime import datetime, timezone
+import re
 import uuid
 
 
@@ -9,17 +10,38 @@ def _now_iso():
     return datetime.now(timezone.utc).isoformat()
 
 
+# Node types renamed over time; old payloads heal on load.
+NODE_TYPE_ALIASES = {"trigger": "start"}
+
+
 class NodeData(BaseModel):
-    label: str
-    nodeType: str
+    label: str = ""
+    # Optional so the portable export format (which derives the type from the
+    # node id) validates; WorkflowNode fills it in below.
+    nodeType: Optional[str] = None
     config: dict[str, Any] = Field(default_factory=dict)
 
 
 class WorkflowNode(BaseModel):
     id: str
-    type: str  # React Flow node component type, e.g. "agentic"
-    position: dict[str, float]
+    # Canvas-only fields. Defaulted so the portable format — which carries no
+    # layout — can be POSTed directly, not just imported through the editor.
+    type: str = "agentic"  # React Flow node component type
+    position: dict[str, float] = Field(default_factory=lambda: {"x": 0.0, "y": 0.0})
     data: NodeData
+
+    @model_validator(mode="after")
+    def _fill_node_type(self):
+        """Derive `data.nodeType` from the id when absent, and apply renames.
+
+        Ids in the portable format are the node type, suffixed only when the
+        type repeats (`ai_agent`, `ai_agent_2`).
+        """
+        raw = self.data.nodeType or re.sub(r"_\d+$", "", self.id)
+        self.data.nodeType = NODE_TYPE_ALIASES.get(raw, raw)
+        if not self.data.label:
+            self.data.label = self.data.nodeType
+        return self
 
 
 class WorkflowEdge(BaseModel):

@@ -13,7 +13,7 @@ async def _sleep_jittered(base_ms: int = 250):
     await asyncio.sleep((base_ms + random.randint(0, 200)) / 1000)
 
 
-async def run_trigger(config: dict, input_data: Any) -> dict:
+async def run_start(config: dict, input_data: Any) -> dict:
     await _sleep_jittered(150)
     trigger_type = config.get("trigger_type", "manual")
     # Manual Start is just a marker — no initial input, ignore any stale payload.
@@ -255,7 +255,9 @@ async def run_end(config: dict, input_data: Any) -> dict:
 
 # Index handlers by both their function name AND node_type for definition-driven dispatch
 REGISTRY = {
-    "trigger": run_trigger, "run_trigger": run_trigger,
+    "start": run_start, "run_start": run_start,
+    # Legacy aliases: workflows saved before the trigger -> start rename.
+    "trigger": run_start, "run_trigger": run_start,
     "email_agent": run_email_agent, "run_email_agent": run_email_agent,
     "crm_agent": run_crm_agent, "run_crm_agent": run_crm_agent,
     "knowledge_agent": run_knowledge_agent, "run_knowledge_agent": run_knowledge_agent,

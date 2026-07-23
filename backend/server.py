@@ -48,6 +48,9 @@ async def startup():
     # Seed Universal Definition System (built-in agents migrated from hardcoded catalog)
     from services.definitions_seed import seed_definitions
     await seed_definitions(db)
+    # Rename the Start node key `trigger` -> `start` on existing data. Idempotent.
+    from services.definitions_seed import migrate_trigger_to_start
+    logger.info(f"trigger->start migration: {await migrate_trigger_to_start(db)}")
     # Backfill Platform Object sections (metadata/ownership/permissions/PO marker)
     # onto any pre-existing definitions. Idempotent.
     from services.platform_object import backfill_platform_object_fields

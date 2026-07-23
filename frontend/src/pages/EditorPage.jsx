@@ -17,6 +17,7 @@ import ConfigPanel from "@/components/ConfigPanel";
 import LogsPanel from "@/components/LogsPanel";
 import AgenticNode from "@/components/AgenticNode";
 import HistoryDrawer from "@/components/HistoryDrawer";
+import { toWorkflowJson, fromWorkflowJson } from "@/lib/workflowJson";
 
 const nodeTypes = { agentic: AgenticNode };
 
@@ -193,7 +194,13 @@ function EditorInner() {
 
   // Export JSON
   const handleExport = () => {
-    const payload = { name: workflowName, nodes, edges, viewport: workflow?.viewport };
+    // Portable shape, not the canvas shape — see lib/workflowJson.js.
+    const payload = toWorkflowJson({
+      name: workflowName,
+      description: workflow?.description || "",
+      nodes,
+      edges,
+    });
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -211,16 +218,15 @@ function EditorInner() {
     if (!file) return;
     try {
       const text = await file.text();
-      const data = JSON.parse(text);
-      if (!Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
-        toast.error("Invalid workflow JSON");
-        return;
-      }
-      setWorkflowName(data.name || workflowName);
-      setGraph({ nodes: data.nodes, edges: data.edges });
+      // Rejects duplicate ids, dangling edges and unknown node types up front,
+      // so a bad file fails here instead of at run time.
+      const knownTypes = (catalog || []).map((c) => c.type);
+      const imported = fromWorkflowJson(JSON.parse(text), knownTypes.length ? knownTypes : null);
+      setWorkflowName(imported.name || workflowName);
+      setGraph({ nodes: imported.nodes, edges: imported.edges });
       toast.success("Imported. Click Save to persist.");
     } catch (err) {
-      toast.error("Failed to parse JSON: " + err.message);
+      toast.error("Import failed: " + err.message);
     } finally {
       e.target.value = "";
     }

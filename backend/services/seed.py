@@ -34,7 +34,7 @@ def _edge(eid, source, target):
 
 def _support_triage():
     nodes = [
-        _node("n1", "trigger", "Email Trigger", 80, 200,
+        _node("n1", "start", "Start", 80, 200,
               {"trigger_type": "email",
                "payload": '{"customer":"john@example.com","message":"Internet down"}'}),
         _node("n2", "email_agent", "Read Email", 360, 200,
@@ -75,7 +75,7 @@ def _support_triage():
 
 def _lead_enrichment():
     nodes = [
-        _node("n1", "trigger", "Manual Trigger", 80, 200,
+        _node("n1", "start", "Start", 80, 200,
               {"trigger_type": "manual", "payload": '{"lead_email":"alice@acme.com"}'}),
         _node("n2", "crm_agent", "Find Customer", 380, 200, {"crm_provider": "hubspot"}),
         _node("n3", "ai_agent", "Score Lead", 680, 200,

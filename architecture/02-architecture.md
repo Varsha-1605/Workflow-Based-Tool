@@ -23,8 +23,6 @@ This document describes the overall architecture in three parts:
 | **CRUD** | Create · Read · Update · Delete | the four basic operations on a stored record |
 | **LLM** | Large Language Model | the AI model (Claude / Nova) that generates text |
 | **JSON** | JavaScript Object Notation | the text format used to store and exchange data |
-| **UUID** | Universally Unique Identifier | a random unique id string given to each record |
-| **DFS** | Depth-First Search | the graph walk used to detect loops during validation |
 | **CRA** | Create React App | the React build tooling (with a `craco` config override) |
 | **CORS** | Cross-Origin Resource Sharing | the browser rule for which origins may call the API |
 | **MCP** | Model Context Protocol | a standard for connecting AI to external tools |
@@ -46,21 +44,26 @@ This document describes the overall architecture in three parts:
 
 ## Repository layout
 
-The code is organised **by feature, not by file type** — everything needed for one capability lives in one
-folder (its endpoints, its logic, its data shapes), and anything shared by all features lives in `core/`.
-Adding a capability means adding a folder, not editing files scattered across the tree.
-
 ```
 Workflow-Based-Tool/
+├── README.md                         # what the project is + how to run it
+├── docker-compose.yml                # brings up database + backend + frontend together
+├── .gitignore
+│
 ├── backend/
 │   ├── run.py                        # starts the API server
 │   ├── requirements.txt              # Python dependencies
 │   ├── pytest.ini                    # test config
-│   ├── .env                          # config values (database URL, AWS keys)
+│   ├── Dockerfile                    # container image for the API
+│   ├── .env                          # real config values (never committed)
+│   ├── .env.example                  # template listing every required setting
+│   ├── README.md                     # backend setup notes
 │   ├── tests/                        # tests, mirroring the app/ folders
 │   │
 │   └── app/
 │       ├── main.py                   # builds the app: mounts feature routes, CORS, startup seeding
+│       ├── routes.py                 # public read-only share links
+│       ├── service.py                # share-link logic
 │       │
 │       ├── core/                     # shared foundations used by every feature
 │       │   ├── settings.py           # central config (reads .env)
@@ -88,25 +91,21 @@ Workflow-Based-Tool/
 │       │       └── providers/        # where {{ }} values come from (var · input · node · workflow …)
 │       │
 │       ├── nodes/                    # FEATURE — the node library
-│       │   ├── routes.py             # node catalog served to the palette
-│       │   ├── registry.py           # executor registry (node kind → code that runs it)
-│       │   ├── definition.py         # how a node definition is built
-│       │   ├── seed.py               # loads / refreshes all node definitions on startup
-│       │   ├── workflow/             # Start · End
-│       │   │   ├── definitions.py    #   what the node IS (name, icon, settings form)
-│       │   │   └── handlers.py       #   what the node DOES (the code that runs)
-│       │   ├── ai/                   # Chat Model · Prompt Template · AI Agent · Output Parser
-│       │   ├── variables/            # Set Variable · Get Variable · Template
-│       │   ├── logic/                # If · Switch · Loop · Merge
-│       │   ├── data/                 # JSON · Read File · Write File
-│       │   ├── tools/                # HTTP Request · MCP Tool · Code
-│       │   ├── agents/               # Email · CRM · Knowledge · Slack
-│       │   └── human/                # Human Approval
-│       │                             #   (every category folder has definitions.py + handlers.py)
-│       │
-│       └── sharing/                  # FEATURE — public read-only share links
-│           ├── routes.py
-│           └── service.py
+│           ├── routes.py             # node catalog served to the palette
+│           ├── registry.py           # executor registry (node kind → code that runs it)
+│           ├── builder.py            # helper that builds a node definition
+│           ├── seed.py               # loads / refreshes all node definitions on startup
+│           ├── NODE_CONTRACT.md      # how to add a node (definition + handler + settings form)
+│           ├── workflow/             # Start · End
+│           │   ├── definitions.py    #   what the node IS (name, icon, settings form)
+│           │   └── handlers.py       #   what the node DOES (the code that runs)
+│           ├── ai/                   # Chat Model · Prompt Template · AI Agent · Output Parser
+│           ├── variables/            # Set Variable · Get Variable · Template
+│           ├── logic/                # If · Switch · Loop · Merge
+│           ├── data/                 # JSON · Read File · Write File
+│           ├── tools/                # HTTP Request · MCP Tool · Code
+│           └── human/                # Human Approval
+│                                    #   (every category folder has definitions.py + handlers.py)
 │
 └── frontend/
     ├── package.json                  # dependencies + scripts
@@ -115,13 +114,18 @@ Workflow-Based-Tool/
     ├── postcss.config.js             # CSS pipeline
     ├── components.json               # UI component config
     ├── jsconfig.json                 # path aliases (@/…)
-    ├── .env                          # backend URL
+    ├── Dockerfile                    # container image for the web app
+    ├── .env                          # real config (backend URL) — never committed
+    ├── .env.example                  # template listing every required setting
+    ├── README.md                     # frontend setup notes
+    ├── plugins/                      # build-time plugins (e.g. dev health check)
     ├── public/
     │   └── index.html                # HTML shell
     └── src/
         ├── index.js                  # entry point
         ├── App.js                    # routes + top-level layout
         ├── index.css                 # global styles
+        ├── App.css                   # app-level styles
         │
         ├── pages/                    # one file per screen
         │   ├── WorkflowsPage.jsx     # workflow list / dashboard
@@ -210,69 +214,59 @@ flowchart TB
 
 **How it works, step by step:**
 
-1. The **user** works in the React SPA in the browser; the **Pages** (`WorkflowsPage`, `EditorPage`) render the UI.
-2. The **React Flow canvas** reads and writes the graph (nodes + edges) to the **Zustand store** (`flowStore`) — the single source of truth on the client.
-3. When the user saves, validates, or runs, the app calls **`services/api.js`**, which sends **REST** requests to the FastAPI **feature routes** under `/api`.
-4. The routes do CRUD against **MongoDB**, run the **validator** (`workflows/validator.py`) for structural checks, and on "run" hand off to the **Orchestrator** (`executions/engine/orchestrator.py`).
-5. The **Orchestrator** drives the **execution engine** (Planner → Expressions → Providers → Executors), which reads each node's metadata from the **node registry** and dispatches the work to that node's **handler** (`nodes/<category>/handlers.py`).
-6. **AI nodes** call **AWS Bedrock** (Claude / Nova); every other node runs in-process.
-7. As it runs, the Orchestrator persists `node_outputs`, `node_status`, and `logs` to **MongoDB**, and the routers stream those updates back to the browser over **SSE** — so the canvas shows live status without polling.
+1. The **user** builds the workflow in the browser — dragging nodes onto the canvas and connecting them.
+2. The canvas keeps everything in **one shared store** — the single place the frontend holds the workflow.
+3. Saving, validating or running sends a request to the **backend**.
+4. The backend **stores** workflows in the database, **checks** them before a run, and hands the run to the **orchestrator**.
+5. The **orchestrator** works through the graph — for each node it looks up what that node is and calls the code that runs it.
+6. **AI nodes** call **AWS Bedrock**; every other node runs on the server itself.
+7. Results and logs are **saved as the run goes** and streamed straight back to the browser, so the canvas updates live.
 
 ### 1.2 End-to-end flow — running a workflow
 
 ```mermaid
 sequenceDiagram
-  autonumber
   participant U as User
-  participant FE as React SPA
-  participant API as FastAPI /api
-  participant ORCH as Orchestrator
+  participant FE as Frontend
+  participant BE as Backend
   participant DB as MongoDB
-  participant LLM as LLM (Bedrock)
 
   U->>FE: Click "Run"
-  FE->>API: PUT /workflows/:id  (save graph)
-  FE->>API: POST /workflows/:id/validate
-  API-->>FE: valid / issues
-  FE->>API: POST /execute/:id
-  API->>DB: insert execution (status=pending)
-  API-->>FE: { execution_id }
-  API->>ORCH: BackgroundTask execute_workflow
-  FE->>API: GET /executions/:id/stream (SSE opens)
-  loop each ready wave (parallel)
-    ORCH->>ORCH: pick ready nodes
-    ORCH->>LLM: AI node → Bedrock (if any)
-    ORCH->>DB: $set node_outputs · node_status · $push logs
-    API-->>FE: SSE: status + logs + node_status
+  FE->>BE: Save the workflow
+  FE->>BE: Validate it
+  BE-->>FE: OK (or a list of issues)
+  FE->>BE: Start the run
+  BE-->>FE: Run id
+  FE->>BE: Open the live stream
+
+  loop until the workflow finishes
+    BE->>BE: Run the next ready nodes (in parallel)
+    BE->>DB: Save their outputs + status
+    BE-->>FE: Live update — status + logs
   end
-  ORCH->>DB: status=success (or failed / paused)
-  API-->>FE: SSE terminal event → close
+
+  BE-->>FE: Finished: success / failed / paused
 ```
 
 **How it works, step by step:**
 
-1. The user clicks **Run**; the frontend first **saves** the current graph (`PUT /workflows/:id`).
-2. It calls **validate** (`POST /workflows/:id/validate`); the backend returns any structural issues (missing Start/End, dangling edges, cycles).
-3. If valid, the frontend calls **execute** (`POST /execute/:id`). The backend inserts an **execution** document (`status=pending`) and returns its `execution_id`.
-4. The backend launches `execute_workflow` as a **FastAPI BackgroundTask**, so the HTTP call returns immediately (the run happens in the background).
-5. The frontend opens an **SSE** connection (`GET /executions/:id/stream`) to receive live updates.
-6. The Orchestrator runs the graph in **waves**: each tick it picks every **ready** node (all predecessors finished *and* its incoming edge was actually selected) and runs the whole wave **in parallel** via `asyncio.gather`; AI nodes call **Bedrock**.
-7. After each wave it writes `node_outputs` + `node_status` and appends `logs` to the execution doc; the **SSE** stream pushes those to the UI, so nodes light up and edges animate live.
-8. When no nodes remain it sets `status=success`. If a node throws it sets `status=failed` (and marks everything downstream `skipped`); if it hits a **`human_approval`** node it sets `status=paused` and waits. The terminal event closes the SSE stream.
-
-**Human-in-the-loop:** if the orchestrator reaches a `human_approval` node it sets the execution to `paused`
-and returns. The UI shows an approval banner; `POST /executions/:id/approve|reject` resumes the run from saved
-state.
+1. The user clicks **Run** — the frontend saves the workflow first.
+2. The backend checks it can run: has a Start and an End, no broken links, no loops.
+3. If it's fine, the frontend asks the backend to start the run; the backend creates a run record and returns its id.
+4. The run happens in the background, so the browser isn't left waiting.
+5. The frontend opens a **live stream** to follow along.
+6. The backend repeatedly picks every node that's **ready** and runs those together; AI nodes call **AWS Bedrock**.
+7. After each round it saves the results and pushes them to the screen — nodes light up and edges animate.
+8. The run ends as **success**, **failed** (everything after the failure is skipped), or **paused** (waiting for a person to approve), and the stream closes.
 
 ### 1.3 Run / deployment model
 
-The system is **local-first**. Backend runs via `uvicorn` on port **8001** (the frontend `.env` targets
-`http://localhost:8001`); the frontend runs via the CRA/craco dev server on port **3000**; MongoDB is reachable at
-`mongodb://localhost:27017`. A single `docker compose up` brings up **mongo + backend + frontend** together — the
-host then only needs Docker Desktop, with all Python/Node/Mongo dependencies inside images. **AWS Bedrock is the
-only external dependency** (credentials via env). For cloud deployment, each local piece maps to an AWS equivalent
-(CloudFront + S3 for the frontend, ECS for the backend, DocumentDB/Atlas for the database, Secrets Manager,
-EventBridge, CloudWatch).
+The system is **local-first** — it runs entirely on one machine, and moves to the cloud unchanged.
+
+- **Local:** backend on port **8001**, frontend on port **3000**, database on **27017**.
+- **Local, one command:** `docker compose up` starts the database, backend and frontend together.
+- **Production:** frontend as static hosting, backend as a container, managed database.
+- **Only external dependency:** AWS Bedrock — credentials come from config.
 
 ---
 
@@ -284,16 +278,13 @@ driven entirely by metadata from the node registry.
 
 ### 2.1 Entry point & lifecycle
 
-`app/main.py` builds the FastAPI app, mounts each feature's routes under `/api`, reads config + CORS from
-`core/settings.py`, and on **startup** seeds the system:
+What happens when the backend starts:
 
-1. **Seed node definitions** (`nodes/seed.py`) — writes the built-in node definitions to the database and
-   **refreshes** their system-managed fields (name, icon, settings form, executor) on every start, so the catalog
-   stays in sync as the node library grows.
-2. **Normalise older records** — brings any earlier definition documents up to the current shape.
-3. **Seed example workflows** (`workflows/examples.py`) — inserts a couple of sample workflows on first run.
-
-A single MongoDB client lives in `core/db.py` and is imported wherever the database is needed.
+1. **Build the app** — read the config and wire up each feature's routes under `/api`.
+2. **Connect to the database** — one shared connection, used everywhere.
+3. **Load the node library** — write every built-in node to the database, refreshing it on each start so the catalog always matches the code.
+4. **Add example workflows** — a couple of samples, on the very first run only.
+5. **Ready** — the API starts serving requests.
 
 ### 2.2 HTTP API surface
 
@@ -316,18 +307,11 @@ A single MongoDB client lives in `core/db.py` and is imported wherever the datab
 
 ### 2.3 Data model (MongoDB)
 
-Three schemaless collections, each keyed by a string UUID `id` (not Mongo's `_id`):
+Three collections, each record identified by its own unique id:
 
-- **`workflows`** — `{ id, name, description, nodes[], edges[], viewport, created_at, updated_at }`. A node is
-  `{ id, type:"agentic", position, data:{ label, nodeType, config } }`; an edge is
-  `{ id, source, target, sourceHandle?, targetHandle? }`.
-- **`executions`** — live run state: `{ id, workflow_id, status, logs[], node_outputs{}, node_status{},
-  variables{}, errors[], result, pending_node_id, approval_decision, started_at, finished_at, duration_ms }`.
-  (`variables` = the run's variable store; `errors` = structured `{node_id, type, message, timestamp}`; `result` =
-  the End node's held output.)
-- **`definitions`** — the **Definition / Platform Object** registry (node types and any extensible object). Each
-  carries display metadata, JSON `schema`, `ui_schema`, `validation`, `execution` (dispatch metadata), plus
-  `ownership` / `permissions` / `metadata` sections.
+1. **Workflows** — what the user built: the nodes, their settings, how they're connected, and where they sit on the canvas.
+2. **Runs** — one record per execution: its status, each node's output and status, the variables, any errors, and the final result.
+3. **Node definitions** — the node library: each node's name, icon, settings form, and which code runs it.
 
 ### 2.4 Node definition system (the registry)
 
@@ -336,29 +320,21 @@ Node types are **data, not code**. Each category folder under `nodes/` declares 
 
 | Category | Nodes |
 |---|---|
-| Workflow | **Start** (`trigger`) · **End** (`end`, holds the final result) |
-| AI | **AI Agent** · **Prompt Template** · **Chat Model** · **Output Parser** |
+| Workflow | **Start** · **End** (holds the final result) |
+| AI | **Chat Model** · **Prompt Template** · **AI Agent** · **Output Parser** |
 | Variables | **Set Variable** · **Get Variable** · **Template** |
-| Logic | **Condition** · **Loop** · **Merge** |
-| Agents | **Email** · **CRM** · **Knowledge** · **Slack** |
-| Utility | **Human Approval** |
+| Logic | **If** · **Switch** · **Loop** · **Merge** |
+| Data | **JSON** · **Read File** · **Write File** |
+| Tools | **HTTP Request** · **MCP Tool** · **Code** |
+| Human | **Human Approval** |
 
-Each definition has an `execution` block naming its executor — e.g. `{ kind: "handler", handler:
-"run_chat_model" }` for handler-based nodes, or `{ kind: "set_variable" }` for executors that need the run
-context. The frontend palette and settings forms are generated from these via `GET /api/nodes`, so **new node
-types are mostly data — no frontend redeploy needed**.
+Every definition also names **which code should run it** — either a handler in its own category, or one of the
+built-in executors (for example the one that reads and writes the run's variables). The palette and the settings
+forms are generated from these definitions, so **a new node type is mostly data — no frontend change needed**.
 
 ### 2.5 Execution engine (layered runtime)
 
-The engine separates *scheduling* from *per-node execution*. The layered call chain:
-
-```
-Orchestrator (executions/engine/orchestrator.py)
-  └─ Planner.run_node(node, ctx)                   # resolve definition · select executor · validate
-       ├─ Expressions.resolve(config, ctx)         # expand {{ns.path}} tokens
-       │    └─ Provider.lookup(path, ctx)          # per-namespace value source
-       └─ Executor.execute(ctx)                    # the actual work
-```
+The engine separates *scheduling* from *per-node execution*.
 
 ```mermaid
 flowchart TB
@@ -390,147 +366,119 @@ flowchart TB
 
 **How a single node runs, step by step:**
 
-1. The **Orchestrator** picks the next ready node and calls the **Planner**'s `run_node(node, ctx)`, passing the shared **`ExecutionContext`** (`ctx`).
-2. The **Planner** resolves the node's **Definition** (by its `nodeType`) to learn its settings schema and its `execution.kind`.
-3. It derives the node's **input** from its predecessors' outputs, which are held in `ctx`.
-4. It runs the node's **config through Expressions**: every `{{namespace.path}}` token is expanded by routing the namespace to its **Provider** (e.g. `var` → the run's variables, `input` → this node's input, `node` → another node's output).
-5. It **validates** the resolved config against the Definition, then selects the **Executor** from the registry by `execution.kind`.
-6. The **Executor runs**: `handler` calls that node's function in `nodes/<category>/handlers.py` (AI nodes → **Bedrock**); `set_variable` / `get_variable` / `template` read or write the run's variables directly on `ctx`.
-7. The return value is stored as the node's **output** on `ctx` and persisted to **MongoDB**; the node's status becomes `success` (or `failed`, which propagates `skipped` to everything downstream).
-8. Control returns to the Orchestrator, which repeats until no ready nodes remain.
+1. The **Orchestrator** picks the next node that's ready to run.
+2. It looks up **what that node is** — its settings and which code should run it.
+3. It collects the node's **input** from the nodes that ran before it.
+4. It fills in the node's settings, replacing any **placeholders** with real values (a variable, the input, another node's output).
+5. It **checks the settings are valid**, then picks the right code to run.
+6. The node **runs** — AI nodes call **AWS Bedrock**, variable nodes read or write the run's values.
+7. The result is **saved** as that node's output, and the node is marked **success** (or **failed**, which skips everything after it).
+8. Control returns to the Orchestrator, which repeats until no nodes are left.
 
 The layers below make this possible:
 
-- **Orchestrator (`orchestrator.py`)** — not a naive single-pass topological sort but an iterative **ready-set /
-  wavefront** scheduler: each tick it finds every node whose predecessors are resolved and whose incoming edge
-  was actually selected (respecting `condition` `true`/`false` routing), then runs the whole wave **in parallel**
-  via `asyncio.gather`. On failure it records a **structured error**, marks every node below the failure `skipped`,
-  and ends cleanly. Run/node states are canonical constants (`core/status.py`); variables persist after each node
-  (durable across pause/resume); the End node's output is surfaced as the run's `result`.
-- **Planner (`planner.py`)** — resolves a node's Definition, derives its input from predecessor outputs,
-  runs config through Expressions, validates, selects the executor by `execution.kind`, and invokes it.
-- **Expressions (`expressions.py`) + Providers** — expands `{{namespace.path}}` placeholders by routing each
-  namespace to a Provider (`workflow`, `node`, `execution`, `runtime`, `shared`, `var`, `input`), with per-frame
-  caching.
-- **Executor registry (`nodes/registry.py`)** — a pluggable registry keyed by `execution.kind`. `handler`
-  dispatches to that node's function in `nodes/<category>/handlers.py`; `set_variable`/`get_variable`/`template`
-  are context-aware executors (they read/write the run's variables); `rest_call` and `mcp_tool` integrate external
-  HTTP / MCP tools.
-- **ExecutionContext (`context.py`)** — the single structured runtime object carrying the graph, per-node
-  outputs/status, variables, metrics, and the current execution frame.
+- **Orchestrator** — decides what runs and when. Each round it takes every node whose inputs are ready and runs
+  them together. If one fails, it records the error, skips everything after it, and ends the run cleanly.
+- **Planner** — prepares one node: looks up what it is, gathers its input, fills in its settings, and hands it to
+  the right code.
+- **Placeholders + providers** — replace `{{ ... }}` in a node's settings with real values, taken from the run's
+  variables, the node's input, or another node's output.
+- **Executor registry** — maps a node's kind to the code that runs it, so new kinds plug in without touching the engine.
+- **Run context** — the one object carried through a run: every node's output and status, plus the variables.
 
 ### 2.6 Node handlers & validation
 
-- Each category folder holds its own handlers (`nodes/<category>/handlers.py`): **AI** nodes (AI Agent, Chat Model)
-  call AWS Bedrock, while **Prompt Template** and **Output Parser** transform prompts and model output;
-  **Workflow** holds Start/End; **Variables**, **Logic**, **Data**, **Tools** and **Human** each hold their own.
-  A handler receives the resolved config plus the upstream node's output.
-- `workflows/validator.py` performs **structural** validation: a workflow must have a Start, should have an End,
-  must have no orphan nodes or dangling edges, and no cycles (detected via DFS). The Planner additionally validates
-  each node's config against its Definition before the node runs.
+- **Handlers** — every node category keeps its own code: AI nodes call AWS Bedrock, variable nodes read and write
+  the run's values, logic nodes decide the path, and so on. Each one receives its settings plus the previous
+  node's output, and returns a result.
+- **Two checks before anything runs** — the whole workflow is checked first (has a Start and an End, nothing left
+  unconnected, no loops), then each node's settings are checked just before that node runs.
 
 ---
 
 ## 3. Frontend Architecture
 
-A React SPA whose **single source of truth for the graph is a Zustand store**. The palette, canvas, and config
-panel are all **data-driven** from the backend node catalog. UI components never talk to each other directly —
-they read from and write to the store, and only `api.js` bridges to the backend.
+Three rules shape the whole frontend:
 
-### 3.1 Structure & routing
+- Every part of the screen reads and writes **one shared store** — components never talk to each other directly.
+- **One API client** is the only thing that talks to the backend.
+- The palette, the node boxes and the settings form are all **built from what the backend sends**, so new node
+  types appear on their own.
 
-`index.js` mounts `App.js`, which wires the router:
+### 3.1 Screens
 
-| Route | Page | Purpose |
+| Route | Screen | Purpose |
 |---|---|---|
-| `/workflows` | `WorkflowsPage` | List / create / duplicate / delete workflows |
-| `/workflows/:id` | `EditorPage` | The canvas workspace (main screen) |
-| `/shared/:token` | `SharedView` | Public, read-only, locked-down canvas |
+| `/workflows` | Workflow list | create · open · duplicate · delete |
+| `/workflows/:id` | Editor | the canvas workspace — the main screen |
+| `/shared/:token` | Shared view | public, read-only canvas |
 
 ### 3.2 Component & data-flow map
 
 ```mermaid
 flowchart TB
-  IDX["index.js → App.js<br/>router"]:::client
-
-  subgraph EDITOR["EditorPage — workspace"]
-    TOP["layout/TopNav<br/>save · run · undo/redo · import/export · share"]:::ui
-    PAL["palette/<br/>categorized · searchable · draggable"]:::ui
-    RF["canvas/<br/>node boxes · ports · edges · minimap"]:::ui
-    CFG["inspector/<br/>settings form from the node definition"]:::ui
-    LOG["execution/LogsPanel<br/>live run logs"]:::ui
-    HIST["execution/HistoryDrawer<br/>past runs"]:::ui
+  subgraph UI["Editor screen"]
+    TOP["Toolbar"]:::ui
+    PAL["Palette"]:::ui
+    CANVAS["Canvas"]:::ui
+    INSP["Inspector"]:::ui
+    LOGS["Logs &amp; history"]:::ui
   end
 
-  subgraph STATE["State (Zustand)"]
-    FS["flowStore<br/>nodes · edges · selectedNodeId<br/>nodeStatus · logs · history/future"]:::store
-    TS["themeStore<br/>light/dark (persisted)"]:::store
-  end
-
-  API["services/api.js<br/>axios REST + EventSource SSE"]:::client
+  STORE["Store — the single source of truth<br/>nodes · edges · run status · logs"]:::store
+  API["api.js — the only bridge to the backend"]:::client
   BE["Backend /api"]:::api
 
-  IDX --> EDITOR
-  PAL -->|"dragstart: dataTransfer"| RF
-  RF -->|"onDrop → screenToFlowPosition → addNode"| FS
-  RF <-->|"onNodesChange · onConnect · onEdgesChange"| FS
-  RF -->|"onNodeClick → selectNode"| FS
-  CFG <-->|"read node · updateNodeConfig"| FS
-  RF -.->|"nodeStatus → status ring + animated edges"| FS
-  TOP -->|"save · validate · run"| API
-  HIST --> API
-  EDITOR -->|"mount: getWorkflow + listAgents"| API
-  API <-->|"REST + SSE"| BE
-  API -->|"setGraph · setAgentsCatalog · setNodeStatus · setLogs"| FS
-  FS --> LOG
-  TS -.->|theme| EDITOR
+  UI <-->|read / write| STORE
+  STORE <--> API
+  API <-->|REST + live stream| BE
 
-  classDef client fill:#eef2ff,stroke:#4f46e5,color:#0f172a;
   classDef ui     fill:#e0f2fe,stroke:#0284c7,color:#0f172a;
   classDef store  fill:#fef3c7,stroke:#d97706,color:#0f172a;
+  classDef client fill:#eef2ff,stroke:#4f46e5,color:#0f172a;
   classDef api    fill:#ede9fe,stroke:#7c3aed,color:#0f172a;
 ```
 
 **How it works, step by step:**
 
-1. On mount, **`EditorPage`** calls `api.js` to load the workflow (`getWorkflow`) and the node catalog (`listAgents`), and stores both in the **`flowStore`** (`setGraph`, `setAgentsCatalog`).
-2. The **`NodePalette`** lists catalog nodes grouped by category; starting a drag puts that node's catalog entry on the browser's `dataTransfer`.
-3. Dropping on the **canvas** fires `onDrop`, which converts screen→flow coordinates via `screenToFlowPosition` and calls `flowStore.addNode` — building the node with default config from its `config_schema`.
-4. Canvas edits (move, connect, select) go through React Flow callbacks (`onNodesChange`, `onConnect`, `onNodeClick`) straight into the **store** — components never mutate each other, they only read/write the store.
-5. Selecting a node opens the **`ConfigPanel`**, whose form is generated from that node's `ui_schema`; edits write back with `updateNodeConfig` / `setNodeConfig`.
-6. **`TopNav`** actions (save, validate, run) call `api.js`, which sends REST requests to the backend.
-7. During a run, `api.js` opens an **`EventSource` (SSE)** and pushes `nodeStatus` + `logs` into the store — so nodes show status rings, edges animate, and the **`LogsPanel`** updates live until a terminal event closes the stream.
+1. Opening the editor loads the **workflow** and the **list of available nodes**, and puts both in the store.
+2. The **palette** shows those nodes, grouped by category.
+3. Dragging one onto the **canvas** creates it, with its default settings already filled in.
+4. Moving, connecting or selecting nodes updates the **store** — nothing is kept anywhere else.
+5. Selecting a node opens its **settings form**; every edit goes straight back to the store.
+6. **Save, validate and run** go through the API client to the backend.
+7. During a run, **live updates** flow back in — nodes light up, edges animate, and the log panel fills.
 
-### 3.3 State management (`store/flowStore.js`)
+### 3.3 The store
 
-The Zustand store owns: `nodes`, `edges`, `selectedNodeId`, `agentsCatalog`, `nodeStatus`, `logs`,
-`executionStatus`, `executionId`, and `history`/`future` (undo/redo). It wraps React Flow's own
-`applyNodeChanges` / `applyEdgeChanges` / `addEdge`. The persisted workflow JSON *is* the store's `nodes`/`edges`
-arrays — there is no separate serialization step.
+The store holds everything the editor needs:
+
+- the **nodes and edges**, and which node is selected
+- the **list of available node types**
+- the **live run status and logs**
+- the **undo / redo** history
+
+What gets saved to the backend *is* the store's nodes and edges — there is no separate conversion step.
 
 ### 3.4 Canvas, nodes & drag-and-drop
 
-- A single React Flow node type is registered — `{ agentic: AgenticNode }`. The semantic type lives in
-  `data.nodeType`.
-- **Drag-and-drop:** `NodePalette` puts the catalog entry on `dataTransfer` at `dragstart`; the canvas' `onDrop`
-  converts screen→flow coordinates via `screenToFlowPosition` and calls `flowStore.addNode`, which builds the
-  node with defaults from its `config_schema`.
-- **Connecting:** dragging between handles fires `onConnect`, adding a `smoothstep` edge.
-- **Dynamic ports:** `AgenticNode` renders its input/output handles from the Definition's `inputs`/`outputs`
-  (`lib/nodeStyles.js` → `resolvePorts`). Ports can be a count *or* named descriptors — e.g. `condition` declares
-  labelled `true`/`false` outputs generically, with no per-node special-case in the component.
+- **One node component** draws every node — what makes them look and behave differently is the node type it's given.
+- **Drag and drop** — dragging from the palette onto the canvas creates the node with its default settings.
+- **Connecting** — dragging from one node's port to another's draws the link between them.
+- **Ports come from the node's own definition** — a node can have several inputs or outputs, and a branch node
+  shows labelled `true` / `false` outputs, with no special code per node type.
 
-### 3.5 Node configuration (`features/inspector/`)
+### 3.5 Node settings
 
-Selecting a node opens the inspector, which **generates a form from that node's `ui_schema`** — supported field
-types are `text`, `textarea`, `number`, `select`, `boolean`, `json`, and `credential` (plus a raw JSON preview
-tab). It also does **client-side validation** (required markers, numeric min/max, JSON checks, a NaN guard) and
-**conditional fields** (`show_if`, e.g. Start's payload only shows for non-manual modes) via `lib/configFields.js`.
+Selecting a node opens its settings form, **built from that node's definition**:
 
-### 3.6 API integration & live execution (`services/api.js`)
+- Fields can be text, number, dropdown, checkbox, JSON, or a reference to a stored secret.
+- Entries are checked as they're typed — required fields, number ranges, valid JSON.
+- Fields that don't apply to the current choice are hidden automatically.
 
-`api.js` is a thin axios client for every REST endpoint, plus a `streamExecutionUrl` helper. Execution status is
-**streamed, not polled**: once a run starts, `EditorPage` opens a browser `EventSource` on
-`/executions/:id/stream`; each SSE message updates `nodeStatus` and `logs` in the store, so nodes light up and
-edges animate live until a terminal (`success`/`failed`) event closes the stream. The human-approval banner is
-driven by the `paused` + `pending_node_id` fields on those same messages.
+### 3.6 Talking to the backend & live updates
+
+- **One API client** makes every backend call.
+- Run progress is **streamed, not polled** — the editor opens a live connection when a run starts.
+- Each update marks nodes as running, succeeded or failed, and adds to the log panel, until the run ends.
+- The same updates raise the **approval banner** when a run pauses for a person.

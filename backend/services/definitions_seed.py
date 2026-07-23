@@ -37,7 +37,7 @@ _DEFAULT_MODEL = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 
 
 BUILTIN_AGENTS = [
-    _agent("trigger", "Start", "Play", "#EAB308", "Workflow",
+    _agent("start", "Start", "Play", "#EAB308", "Workflow",
         "Entry point — starts the workflow and provides its initial input.",
         [{"key":"trigger_type","label":"Start Mode","type":"select",
           "options":["manual","webhook","schedule","email"],"default":"manual"},
@@ -45,7 +45,7 @@ BUILTIN_AGENTS = [
          # In manual mode the Start node is just a marker — no configuration.
          {"key":"payload","label":"Initial Input (JSON)","type":"json",
           "show_if":{"field":"trigger_type","not":"manual"}}],
-        handler="run_trigger"),
+        handler="run_start"),
     _agent("email_agent","Email Agent","Mail","#2563EB","Agents","Reads and classifies incoming email (mocked)",
         [{"key":"mailbox","label":"Mailbox","type":"text","default":"support@company.com"},
          {"key":"provider","label":"Provider","type":"select","options":["gmail","outlook","imap"],"default":"gmail"}],
@@ -117,7 +117,7 @@ BUILTIN_AGENTS = [
 # `condition` declare true/false branches the canvas renders generically — no
 # per-node special-casing in the frontend.
 _IO = {
-    "trigger": (0, 1), "end": (1, 0), "merge": (2, 1),
+    "start": (0, 1), "end": (1, 0), "merge": (2, 1),
 }
 _NAMED_OUTPUTS = {
     "condition": [
@@ -158,3 +158,21 @@ async def seed_definitions(db):
         await db.definitions.update_one(
             {"type": d["type"], "key": d["key"]}, {"$set": set_doc}
         )
+
+
+async def migrate_trigger_to_start(db) -> dict:
+    """Rename the Start node's key from `trigger` to `start`. Idempotent.
+
+    Drops the superseded `trigger` definition and rewrites `nodeType` on every
+    saved workflow node. Runs on every start; a no-op once nothing matches.
+    """
+    removed = (await db.definitions.delete_one({"type": "agent", "key": "trigger"})).deleted_count
+    rewritten = 0
+    async for wf in db.workflows.find({"nodes.data.nodeType": "trigger"}, {"id": 1, "nodes": 1}):
+        nodes = wf.get("nodes") or []
+        for n in nodes:
+            if (n.get("data") or {}).get("nodeType") == "trigger":
+                n["data"]["nodeType"] = "start"
+        await db.workflows.update_one({"id": wf["id"]}, {"$set": {"nodes": nodes}})
+        rewritten += 1
+    return {"definitions_removed": removed, "workflows_rewritten": rewritten}

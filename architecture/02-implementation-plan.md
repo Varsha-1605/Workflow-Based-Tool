@@ -12,57 +12,77 @@ connect them, configure each, and press Run (like n8n / Langflow / Dify).
 
 ## Folder structure
 
-Two top-level folders: `backend/` (the API + engine) and `frontend/` (the visual editor).
+Two top-level folders — `backend/` (the API + engine) and `frontend/` (the visual editor) — plus a
+`README.md`, a `docker-compose.yml` (database + backend + frontend in one command) and `.gitignore` at the root.
 
 ### Backend (`backend/`)
 
+Grouped by **feature**, so a change touches one folder instead of five.
+
 ```
 backend/
-├── server.py                     FastAPI app entry — startup seeding, routers, CORS
-├── database.py                   Single shared MongoDB client
-├── schemas.py                    Data models (Workflow, Node, Edge, Execution, ...)
+├── run.py                        Starts the API server
 ├── requirements.txt              Python dependencies
 ├── pytest.ini                    Test config
-├── .env                          Config values (DB URL, AWS keys) — not committed
+├── Dockerfile                    Container image for the API
+├── .env                          Real config values (never committed)
+├── .env.example                  Template listing every required setting
+├── README.md                     Backend setup notes
+├── tests/                        Tests, mirroring the app/ folders
 │
-├── core/
-│   ├── __init__.py
-│   └── settings.py               Central configuration (DB, AWS/Bedrock, timeouts, LLM provider)
-│
-├── routers/                      HTTP API endpoints
-│   ├── workflows.py              Create / read / update / delete / duplicate workflows
-│   ├── executions.py             Start runs + live stream (SSE) + approve / reject
-│   ├── agents.py                 Node catalog served to the frontend palette
-│   ├── definitions.py            Node definition registry API
-│   └── shared.py                 Public read-only share links
-│
-└── services/                     Business logic
-    ├── definitions_service.py    Builds a node definition (metadata)
-    ├── definitions_seed.py       Seeds built-in node definitions on startup
-    ├── platform_object.py        Generic object model (ownership / permissions / metadata)
-    ├── seed.py                   Seeds example workflows
-    ├── validator.py              Workflow checks (has Start / End, valid edges, no loops)
-    ├── agents_runtime.py         Node handler functions (incl. AI Agent → AWS Bedrock)
-    ├── executor.py               Workflow Orchestrator — schedules & runs nodes
-    └── execution/                The layered execution engine
-        ├── planner.py            Resolves definition + config + executor for each node
-        ├── context.py            ExecutionContext — runtime state of one run
-        ├── context_engine.py     Resolves {{expressions}} through providers
-        ├── expression_resolver.py  Parses {{namespace.path}} tokens
-        ├── base.py               Executor registry (pluggable node kinds)
-        ├── builtin_executors.py  Built-in executor kinds
-        ├── status.py             Canonical run / node status values
-        ├── NODE_CONTRACT.md      Docs: how a node is defined + run
-        └── providers/            Value sources for expressions
-            ├── base.py
-            ├── workflow_provider.py
-            ├── node_provider.py
-            ├── execution_provider.py
-            ├── runtime_provider.py
-            └── legacy_providers.py   (shared / var / input namespaces)
+└── app/
+    ├── main.py                   Builds the app: mounts feature routes, CORS, startup seeding
+    ├── routes.py                 Public read-only share links
+    ├── service.py                Share-link logic
+    │
+    ├── core/                     Shared foundations used by every feature
+    │   ├── settings.py           Central config (reads .env)
+    │   ├── db.py                 The single MongoDB client
+    │   ├── llm.py                AWS Bedrock client (Claude · Nova)
+    │   ├── status.py             Canonical run / node status values
+    │   └── platform_object.py    Generic object model (ownership · permissions · metadata)
+    │
+    ├── workflows/                FEATURE — build & store workflows
+    │   ├── routes.py             Create · read · update · delete · duplicate
+    │   ├── service.py            Workflow logic
+    │   ├── models.py             Workflow · Node · Edge shapes
+    │   ├── validator.py          Structural checks (Start/End · edges · loops)
+    │   └── examples.py           Example workflows seeded on first run
+    │
+    ├── executions/               FEATURE — run workflows & report progress
+    │   ├── routes.py             Run · list · get · approve/reject · live stream
+    │   ├── service.py            Execution records + live (SSE) stream
+    │   ├── models.py             Execution shape (status · outputs · logs · variables)
+    │   └── engine/               The execution engine
+    │       ├── orchestrator.py   Scheduler: ready waves · parallel · pause/resume
+    │       ├── planner.py        Per node: definition → config → executor
+    │       ├── context.py        ExecutionContext (outputs · status · variables)
+    │       ├── expressions.py    Resolves {{ }} placeholders
+    │       └── providers/        Where {{ }} values come from (var · input · node · workflow …)
+    │
+    └── nodes/                    FEATURE — the node library
+        ├── routes.py             Node catalog served to the palette
+        ├── registry.py           Executor registry (node kind → code that runs it)
+        ├── builder.py            Helper that builds a node definition
+        ├── seed.py               Loads / refreshes all node definitions on startup
+        ├── NODE_CONTRACT.md      How to add a node (definition + handler + settings form)
+        ├── workflow/             Start · End
+        │   ├── definitions.py      What the node IS (name, icon, settings form)
+        │   └── handlers.py         What the node DOES (the code that runs)
+        ├── ai/                   Chat Model · Prompt Template · AI Agent · Output Parser · Memory
+        ├── variables/            Set Variable · Get Variable · Template
+        ├── logic/                If · Switch · Loop · Merge
+        ├── data/                 JSON · Read File · Write File
+        ├── tools/                HTTP Request · MCP Tool · Tool Calling · Code
+        ├── knowledge/            Text Splitter · Embeddings · Vector Store · Retriever
+        ├── database/             Query · Insert · Update · Delete
+        └── human/                Human Approval
+                                  (every category folder has definitions.py + handlers.py)
 ```
 
 ### Frontend (`frontend/`)
+
+Grouped by **what the user is doing** on screen, not by file type.
 
 ```
 frontend/
@@ -72,47 +92,42 @@ frontend/
 ├── postcss.config.js             CSS pipeline
 ├── components.json               UI component config
 ├── jsconfig.json                 Path aliases (@/…)
-├── .env                          Backend URL
+├── Dockerfile                    Container image for the web app
+├── .env                          Real config (backend URL) — never committed
+├── .env.example                  Template listing every required setting
+├── README.md                     Frontend setup notes
+├── plugins/                      Build-time plugins (e.g. dev health check)
 ├── public/
 │   └── index.html                App HTML shell
 │
 └── src/
     ├── index.js                  React entry point
     ├── App.js                    Routes + top-level layout
-    ├── index.css / App.css       Global styles
+    ├── index.css                 Global styles
+    ├── App.css                   App-level styles
     │
-    ├── pages/
-    │   ├── WorkflowsPage.jsx      Workflow list / dashboard
-    │   ├── EditorPage.jsx         The canvas editor (main screen)
-    │   └── SharedView.jsx         Public read-only view
+    ├── pages/                    One file per screen
+    │   ├── WorkflowsPage.jsx     Workflow list / dashboard
+    │   ├── EditorPage.jsx        The canvas workspace (main screen)
+    │   └── SharedView.jsx        Public read-only view
     │
-    ├── components/
-    │   ├── AgenticNode.jsx        How a node looks on the canvas (+ dynamic ports)
-    │   ├── NodePalette.jsx        Draggable node list (sidebar)
-    │   ├── ConfigPanel.jsx        Selected node's settings form (+ validation)
-    │   ├── LogsPanel.jsx          Live execution logs
-    │   ├── HistoryDrawer.jsx      Past runs
-    │   ├── TopNav.jsx             Top toolbar (save / run / undo / export …)
-    │   ├── CreateWorkflowDialog.jsx  New-workflow dialog
-    │   └── ui/                    Reusable UI primitives (button, input, select,
-    │                              dialog, tabs, … ~50 shadcn/ui files)
+    ├── features/                 Grouped by what the user is doing
+    │   ├── canvas/               The node boxes, their ports, the edges
+    │   ├── palette/              The draggable list of node types
+    │   ├── inspector/            The selected node's settings form
+    │   ├── execution/            Run logs, run history, approval banner
+    │   └── workflows/            Workflow list screen pieces (e.g. create dialog)
     │
-    ├── store/
-    │   ├── flowStore.js           Canvas state (nodes / edges / undo / execution)
-    │   └── themeStore.js          Light / dark theme
+    ├── components/               Shared UI building blocks
+    │   ├── layout/               Top toolbar, shells
+    │   └── ui/                   Primitives (button · input · select · dialog …)
     │
-    ├── services/
-    │   └── api.js                 All backend API calls
-    │
-    ├── lib/
-    │   ├── nodeStyles.js          Node icon / colour + port resolution
-    │   ├── configFields.js        Conditional-field (show_if) helpers
-    │   └── utils.js               Small helpers
-    │
-    ├── hooks/
-    │   └── use-toast.js           Toast notifications
-    │
-    └── constants/testIds/         Test-id constants (auth.js, home.js, index.js)
+    ├── store/                    flowStore (graph + run state) · themeStore
+    ├── services/                 api.js — all backend calls (REST + live stream)
+    ├── lib/                      Node styling/ports · config-field helpers · utils
+    ├── hooks/                    Reusable React hooks (e.g. toasts)
+    ├── constants/                Shared constants (e.g. test ids)
+    └── assets/                   Icons, images
 ```
 
 ---
@@ -121,7 +136,7 @@ frontend/
 
 | # | Step | What to build / what it does |
 |---|------|------------------------------|
-| 1 | Project setup | Create the FastAPI app, `requirements.txt`, and a `server.py` that starts with `uvicorn`. |
+| 1 | Project setup | Create the FastAPI app (`app/main.py`), `requirements.txt`, and a `run.py` that starts it with `uvicorn`. |
 | 2 | Database connection | Connect to MongoDB once (shared client), pick the database, expose it to the app. |
 | 3 | Central configuration | One settings file for everything (DB URL, AWS keys, timeouts) read from `.env`. |
 | 4 | Data models (schemas) | Define the shapes: Workflow, Node, Edge, Execution, Definition. |
